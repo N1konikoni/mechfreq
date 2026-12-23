@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mechfreq"
+version = "0.1.0"
+description = "Characteristic vibration frequencies of drive trains (shafts, belts, gears, bearings), matched against measured spectra."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = ["numpy>=1.24", "scipy>=1.10", "matplotlib>=3.7"]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.scripts]
+mechfreq = "mechfreq.cli:main"
+
+# Flat layout: the package directory sits at the repository root, so
+# `python -m mechfreq ...` and `python -m pytest` work from a clone with nothing installed.
+[tool.setuptools]
+packages = ["mechfreq"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

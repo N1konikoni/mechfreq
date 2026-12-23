@@ -1,0 +1,51 @@
+# Conveyor drive: 4-pole motor -> V-belt -> two-stage helical gearbox -> head pulley.
+#
+# Each component is a keyed table ([mesh.stage1]), so its name is the TOML key and
+# a duplicate name inside one category is a TOML syntax error. Names must also be
+# unique across categories; mechfreq checks that.
+#
+# Lengths are only compared within one component, so any unit works as long as a
+# component uses one unit throughout (all mm below).
+
+shafts = ["motor", "input", "inter", "output"]
+
+[reference]
+shaft = "motor"
+rpm = 1480                  # or: hz = 24.6667. Exactly one of the two.
+
+[belt.vbelt]
+driver = "motor"
+driver_diameter = 125.0     # pulley pitch diameter
+driven = "input"
+driven_diameter = 250.0
+length = 1600.0             # belt pitch length
+slip = 0.015                # optional, default 0. Driven pulley runs 1.5 % slow.
+
+[mesh.stage1]               # 23/71, gcd 1: hunting-tooth design, APF = GMF
+driver = "input"
+driver_teeth = 23
+driven = "inter"
+driven_teeth = 71
+
+[mesh.stage2]               # 20/58, gcd 2: two assembly phases, APF = GMF / 2
+driver = "inter"
+driver_teeth = 20
+driven = "output"
+driven_teeth = 58
+
+# Bearings: inner race turns with `shaft`, outer race is stationary.
+# Give exactly one of `geometry` or `multiples`.
+
+[bearing.motor_de]          # vendor multiples of shaft speed (CWRU table, 6205-2RS)
+shaft = "motor"
+multiples = { ftf = 0.39828, bpfo = 3.5848, bpfi = 5.4152, bdf = 4.7135 }
+# bdf is the ball DEFECT frequency, 2 x BSF. It is the CWRU "rolling element" column.
+# If your table lists ball SPIN instead, write bsf = 2.3567. Giving both is an error.
+
+[bearing.input_de]          # geometry of a 6205 in mm
+shaft = "input"
+geometry = { n = 9, d = 7.94, D = 39.04, contact_deg = 0 }
+
+[bearing.output_nde]        # angular-contact bearing, illustrative geometry
+shaft = "output"
+geometry = { n = 14, d = 12.7, D = 65.0, contact_deg = 40 }
