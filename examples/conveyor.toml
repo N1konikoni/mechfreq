@@ -21,7 +21,7 @@ driven_diameter = 250.0
 length = 1600.0             # belt pitch length
 slip = 0.015                # optional, default 0. Driven pulley runs 1.5 % slow.
 
-[mesh.stage1]               # 23/71, gcd 1: hunting-tooth design, APF = GMF
+[mesh.stage1]               # 23/71, gcd 1: hunting-tooth design, no APF line (it would equal GMF)
 driver = "input"
 driver_teeth = 23
 driven = "inter"

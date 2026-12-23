@@ -59,14 +59,13 @@ def test_a3_mesh_gcd_1(conveyor_raw):
         "stage1 2xGMF -1xinput": 2 * gmf - F_INPUT,
         "stage1 1xGMF +2xinter": gmf + 2 * F_INTER,
         "stage1 1xHTF": gmf / (23 * 71),
-        "stage1 1xAPF": gmf,
     }
     for label, hz in expected.items():
         assert table[label].hz == pytest.approx(hz, rel=1e-12), label
     sb = table["stage1 2xGMF -1xinput"]
     assert (sb.component, sb.kind, sb.harmonic, sb.sideband, sb.modulator) == ("stage1", Kind.GMF, 2, -1, "input")
     assert table["stage1 1xHTF"].kind is Kind.HTF
-    assert table["stage1 1xAPF"].kind is Kind.APF
+    assert "stage1 1xAPF" not in table, "with gcd 1 APF would repeat 1xGMF"
 
 
 def test_a3_mesh_gcd_2(conveyor_raw):
@@ -81,6 +80,7 @@ def test_a3_mesh_gcd_2(conveyor_raw):
     }
     for label, hz in expected.items():
         assert table[label].hz == pytest.approx(hz, rel=1e-12), label
+    assert table["stage2 1xAPF"].kind is Kind.APF
 
 
 def test_a3_belt_pass(conveyor_raw):
@@ -102,12 +102,13 @@ def test_line_invariants(conveyor_raw):
         assert (line.sideband == 0) == (line.modulator is None), line.label
         assert line.hz == pytest.approx(line.order * m.ref_hz, rel=1e-12), line.label
     shafts, belts, meshes, bearings = 4, 1, 2, 3
+    meshes_with_gcd_above_1 = 1
     expected = {
         Kind.SHAFT: shafts * H,
         Kind.BELT: belts * H,
         Kind.GMF: meshes * (H + H * 2 * 2 * K),
         Kind.HTF: meshes,
-        Kind.APF: meshes,
+        Kind.APF: meshes_with_gcd_above_1,
         Kind.BSF: bearings,
         Kind.FTF: bearings * H,
         Kind.BPFO: bearings * H,
@@ -115,7 +116,7 @@ def test_line_invariants(conveyor_raw):
         Kind.BDF: bearings * H,
     }
     assert Counter(line.kind for line in lines) == expected
-    assert len(lines) == 148
+    assert len(lines) == 147
 
 
 def test_at_changes_only_speed(conveyor_raw):
@@ -132,6 +133,23 @@ def test_at_changes_only_speed(conveyor_raw):
     for label, old in before.items():
         assert after[label].hz == pytest.approx(old.hz * 1500 / 1480, rel=1e-12), label
         assert after[label].order == pytest.approx(old.order, rel=1e-12), label
+
+
+APF_CASES = {"coprime": (23, 71, None), "gcd_2": (20, 58, 2), "gcd_12": (24, 36, 12)}
+
+
+@pytest.mark.parametrize("z1, z2, gcd", APF_CASES.values(), ids=APF_CASES.keys())
+def test_apf_only_when_tooth_counts_share_a_factor(z1, z2, gcd):
+    m = mf.machine({
+        "shafts": ["a", "b"],
+        "reference": {"shaft": "a", "hz": 10.0},
+        "mesh": {"m": {"driver": "a", "driver_teeth": z1, "driven": "b", "driven_teeth": z2}},
+    })
+    lines = mf.lines(m, harmonics=3, sidebands=2)
+    apf = [line.hz for line in lines if line.kind is Kind.APF]
+    assert apf == ([] if gcd is None else [pytest.approx(z1 * 10.0 / gcd, rel=1e-12)])
+    mesh_hz = [line.hz for line in lines if line.component == "m"]
+    assert len(set(mesh_hz)) == len(mesh_hz), "no two lines of one mesh share a frequency"
 
 
 SIDEBAND_CASES = {

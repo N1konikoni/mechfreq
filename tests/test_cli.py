@@ -7,11 +7,13 @@ import math
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
 
 import mechfreq as mf
+from mechfreq import cli
 from mechfreq.cli import main
 
 REPO = Path(__file__).resolve().parent.parent
@@ -19,6 +21,7 @@ SPEC = str(REPO / "examples" / "conveyor.toml")
 SIGNAL = str(REPO / "examples" / "conveyor_signal.csv")
 LINE_COLUMNS = ["label", "component", "kind", "harmonic", "sideband", "modulator", "hz", "order"]
 MATCH_COLUMNS = LINE_COLUMNS + ["found_hz", "amplitude", "snr_db", "present"]
+ANNOTATE_COLUMNS = MATCH_COLUMNS + ["peak_rank", "same_peak_as"]
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
 
@@ -31,6 +34,25 @@ def read_rows(path: Path) -> tuple[list[str], list[dict[str, str]]]:
 
 def by_label(rows: list[dict[str, str]]) -> dict[str, dict[str, str]]:
     return {r["label"]: r for r in rows}
+
+
+def peak_table(header: str, rows: list[str]) -> list[tuple[str, float, list[str]]]:
+    """(label, snr_db, also) for each row of annotate's peak table; `also` starts under its header."""
+    at = header.index("also")
+    table = []
+    for r in rows:
+        label, *numbers = r[:at].rsplit(maxsplit=4)
+        table.append((label, float(numbers[-1]), r[at:].split(", ") if r[at:] else []))
+    return table
+
+
+def test_version(capsys):
+    with pytest.raises(SystemExit) as e:
+        main(["--version"])
+    assert e.value.code == 0
+    with open(REPO / "pyproject.toml", "rb") as fh:
+        version = tomllib.load(fh)["project"]["version"]
+    assert capsys.readouterr().out == f"mechfreq {mf.__version__}\n" == f"mechfreq {version}\n"
 
 
 def test_a7_lines_command(tmp_path, capsys):
@@ -74,7 +96,7 @@ def test_a7_annotate_writes_png_and_csv(tmp_path, capsys):
     assert (tmp_path / "c.png").read_bytes()[:8] == PNG_MAGIC
 
     columns, rows = read_rows(tmp_path / "c.csv")
-    assert columns == MATCH_COLUMNS
+    assert columns == ANNOTATE_COLUMNS
     assert [r["label"] for r in rows] == [x.label for x in mf.lines(mf.load(SPEC))]
     found = by_label(rows)
     for label in ("motor_de 1xBPFO", "motor_de 2xBPFO"):
@@ -87,11 +109,45 @@ def test_a7_annotate_writes_png_and_csv(tmp_path, capsys):
         assert r["present"] in ("True", "False")
 
     out = capsys.readouterr().out.splitlines()
+    assert out[0] == "read 40000 samples at 10000 Hz (from the time column), 4 s"
+    out = out[1:]
     observable = sum(not math.isnan(float(r["found_hz"])) for r in rows)
     present = [r["label"] for r in rows if r["present"] == "True"]
-    assert out[-1] == (f"wrote {tmp_path / 'c'}.png, {tmp_path / 'c'}.csv: "
-                       f"{len(rows)} lines, {observable} observable, {len(present)} present")
-    assert sorted(" ".join(r.split()[:-4]) for r in out[1:-1]) == sorted(present)
+    nearest = [r["label"] for r in rows if r["peak_rank"] == "1"]
+    assert out[-1] == (f"wrote {tmp_path / 'c'}.png, {tmp_path / 'c'}.csv: {len(rows)} lines, "
+                       f"{observable} observable, {len(present)} present, {len(nearest)} distinct peaks")
+    table = peak_table(out[0], out[1:-1])
+    assert sorted(label for label, _, _ in table) == sorted(nearest)
+    assert sorted([label for label, _, _ in table] + [a for _, _, also in table for a in also]) == sorted(present)
+
+
+def test_annotate_reports_shared_peaks_once(tmp_path, capsys):
+    assert main(["annotate", SPEC, SIGNAL, "--out", str(tmp_path / "s")]) == 0
+    columns, rows = read_rows(tmp_path / "s.csv")
+    assert columns == ANNOTATE_COLUMNS
+    found = by_label(rows)
+    out = capsys.readouterr().out.splitlines()[1:]
+    table = peak_table(out[0], out[1:-1])
+
+    assert sorted(label for label, _, _ in table) == sorted(r["label"] for r in rows if r["peak_rank"] == "1")
+    assert [snr for _, snr, _ in table] == sorted((snr for _, snr, _ in table), reverse=True)
+    for label, _, also in table:
+        shared = sorted((r for r in rows if r["same_peak_as"] == label), key=lambda r: int(r["peak_rank"]))
+        assert also == [r["label"] for r in shared]
+        assert [r["peak_rank"] for r in shared] == [str(i) for i in range(2, len(shared) + 2)]
+        offset = lambda r: abs(float(r["hz"]) - float(r["found_hz"]))
+        for r in shared:
+            assert r["found_hz"] == found[label]["found_hz"] and offset(r) >= offset(found[label]), r["label"]
+    for r in rows:
+        assert (r["peak_rank"] != "") == (r["present"] == "True"), r["label"]
+        assert (r["same_peak_as"] != "") == (r["peak_rank"] not in ("", "1")), r["label"]
+
+    also = {label: also for label, _, also in table}
+    assert also["stage1 1xGMF -1xinput"] == ["motor_de 2xBPFI", "motor_de 3xBPFO"]
+    assert also["motor 1xSHAFT"] == ["output_nde 2xBPFI +2xoutput"]
+    assert "motor_de 3xBPFO" not in also
+    present = sum(r["present"] == "True" for r in rows)
+    assert out[-1].endswith(f" {present} present, {len(table)} distinct peaks")
 
 
 def test_annotate_plain_spectrum_finds_gear_lines(tmp_path):
@@ -102,13 +158,50 @@ def test_annotate_plain_spectrum_finds_gear_lines(tmp_path):
         assert found[label]["present"] == "True", label
 
 
+@pytest.mark.parametrize(("extra", "analyse", "kind"), [
+    ([], lambda sig, window: mf.spectrum(sig, window=window), "spectrum"),
+    (["--envelope", "--band", "2000", "4000"],
+     lambda sig, window: mf.envelope_spectrum(sig, band=(2000.0, 4000.0), window=window),
+     "envelope spectrum 2000-4000 Hz"),
+], ids=["spectrum", "envelope"])
+def test_annotate_log_and_window(tmp_path, monkeypatch, extra, analyse, kind):
+    drawn = []
+
+    def spy(*args, **kwargs):
+        drawn.append(mf.plot(*args, **kwargs))
+        return drawn[-1]
+
+    monkeypatch.setattr(cli, "plot", spy)
+    assert main(["annotate", SPEC, SIGNAL, *extra, "--log", "--window", "flattop", "--out", str(tmp_path / "w")]) == 0
+    assert (tmp_path / "w.png").read_bytes()[:8] == PNG_MAGIC
+    assert [ax.get_yscale() for ax in drawn] == ["log"]
+    assert drawn[0].get_title() == f"conveyor_signal.csv: {kind}, flattop window, motor at 1480 rpm"
+
+    sig, spec_lines = mf.read_signal(SIGNAL), mf.lines(mf.load(SPEC))
+    amplitudes = lambda window: [x.amplitude for x in mf.match(analyse(sig, window), spec_lines)]
+    written = [float(r["amplitude"]) for r in read_rows(tmp_path / "w.csv")[1]]
+    assert written == pytest.approx(amplitudes("flattop"), nan_ok=True)
+    assert written != pytest.approx(amplitudes("hann"), nan_ok=True)
+
+
+def test_annotate_help_explains_input_files(capsys):
+    with pytest.raises(SystemExit) as e:
+        main(["annotate", "--help"])
+    assert e.value.code == 0
+    epilog = capsys.readouterr().out.split("\ninput files:\n", 1)[1].splitlines()
+    assert 0 < len(epilog) < 12
+    text = " ".join(epilog)
+    for fragment in ("CSV", "TSV", "space-separated", "header", "time or t", "--fs", "--column", ".mat"):
+        assert fragment in text, fragment
+
+
 def test_a7_default_out_never_overwrites_input(tmp_path, capsys):
     sig = tmp_path / "sig.csv"
     shutil.copy(SIGNAL, sig)
     before = sig.read_bytes()
     assert main(["annotate", SPEC, str(sig), "--envelope", "--band", "2000", "4000"]) == 0
     assert (tmp_path / "sig_matches.png").read_bytes()[:8] == PNG_MAGIC
-    assert read_rows(tmp_path / "sig_matches.csv")[0] == MATCH_COLUMNS
+    assert read_rows(tmp_path / "sig_matches.csv")[0] == ANNOTATE_COLUMNS
     assert sig.read_bytes() == before
     assert capsys.readouterr().out.splitlines()[-1].startswith(f"wrote {tmp_path / 'sig_matches'}.png, ")
 
@@ -140,8 +233,9 @@ def bad_spec(tmp_path: Path, old: str, new: str) -> str:
     (lambda tmp: ["annotate", SPEC, str(tmp / "missing.csv")], "missing.csv: No such file"),
     (lambda tmp: ["annotate", SPEC, SIGNAL, "--band", "2000", "4000"], "--band sets the envelope band-pass; add --envelope"),
     (lambda tmp: ["annotate", SPEC, SIGNAL, "--envelope", "--band", "2000", "6000"], "< fs/2 = 5000 Hz"),
+    (lambda tmp: ["annotate", SPEC, SIGNAL, "--window", "nope"], "window 'nope'"),
 ], ids=["toml-syntax", "unknown-shaft", "negative-rpm", "zero-harmonics", "missing-signal",
-        "band-without-envelope", "band-above-nyquist"])
+        "band-without-envelope", "band-above-nyquist", "unknown-window"])
 def test_a8_cli_reports_without_traceback(tmp_path, capsys, argv, fragment):
     assert main(argv(tmp_path)) == 2
     err = capsys.readouterr().err

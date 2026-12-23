@@ -9,7 +9,7 @@ mechfreq/
   model.py        dict -> Machine; bearing_multiples; bearing_machine. The only validator of machine input. stdlib only.
   frequencies.py  Machine -> tuple[FreqLine]; band_edges. stdlib only.
   dsp.py          Signal -> Spectrum -> Match / BandPower. numpy, scipy. Knows FreqLine, not Machine.
-  fileio.py       load (TOML), read_signal (CSV), to_rows, write_csv.
+  fileio.py       load (TOML), read_signal (delimited text or MATLAB v5 .mat), to_rows, write_csv.
   plotting.py     plot(). Imports matplotlib inside the function and never uses pyplot.
   cli.py          `lines` and `annotate` subcommands; no logic of its own.
 ```
@@ -31,13 +31,14 @@ All records are frozen, slotted dataclasses.
 5. **Matching.** The search window is ±max(rel_tol·f, one bin). The chosen bin is the largest local maximum in the window. If the window holds no local maximum, it lies on the skirt of a stronger neighbour: the nearest bin is reported, but the line is not present. The floor is the median amplitude of 50 bins on each side, outside the window. The default threshold is 18 dB.
 6. **Why 18 dB and 50 bins.** In a single periodogram, noise amplitudes are Rayleigh, and one bin beats the true noise median by T dB with probability 2^(−10^(T/10)): about 1e-3 at 10 dB and 3e-10 at 15 dB. The floor is a sample median, though. With 25 bins a side it fell as low as 0.53 of the true median, and 8 of 2,000 simulated gear spectra reported a noise line as present at 15 dB. With 50 bins and 18 dB, the same 2,000 spectra gave no false line; the largest noise line reached 14.8 dB and the weakest real line 28.4 dB. Over 200 simulated outer-race records, the 1x and 2x BPFO lines stayed above 20 dB.
 7. **Minimum band width.** `band_power` refuses bands narrower than (8/3)·ENBW, which is 4 bins for a Hann window. Measured for Hann, a sine half a bin off-centre keeps 96.1 % of its power in a 2-bin band, 99.1 % in 3 bins and 99.9 % in 4. Refusing is better than silently widening the band, because the user then sees the bin width.
-8. **Plotting.** A bare `matplotlib.figure.Figure` works without a display and keeps no global state. Lines that find the same bin share one marker and one label, closest line first.
-9. **Dependencies are checked by a test.** An import scan keeps `model` and `frequencies` on the standard library and matplotlib inside `plotting`.
-10. **Flat layout, not `src/`.** `python -m mechfreq` and `python -m pytest` work from a clone without installing.
+8. **Plotting.** A bare `matplotlib.figure.Figure` works without a display and keeps no global state. Lines that find the same bin share one marker and one label, closest line first. Labels of nearby peaks are spread sideways with leader lines, using the figure size at the time `plot()` runs.
+9. **Reading recordings.** `read_signal` detects the delimiter (comma, semicolon, tab, whitespace), accepts decimal commas when the delimiter is not a comma, skips unit rows directly under the header and reads MATLAB v5 `.mat` files. Rounded timestamps are accepted up to half their printed precision. An explicit sample rate overrides the time column, which is then only checked for gross disagreement.
+10. **Dependencies are checked by a test.** An import scan keeps `model` and `frequencies` on the standard library and matplotlib inside `plotting`.
+11. **Flat layout, not `src/`.** `python -m mechfreq` and `python -m pytest` work from a clone without installing.
 
 ## Tradeoffs accepted
 
-- Coincident lines are all listed (APF on GMF when the tooth counts are coprime; lines of different components within the search tolerance). The generator has no special cases, and one peak can satisfy several lines. The README explains how to read that.
+- Coincident lines of different components within the search tolerance are all listed. APF is the one exception: it is listed only when the tooth counts share a factor, because otherwise it equals GMF exactly. The generator has no special cases, and one peak can satisfy several lines. The README explains how to read that.
 - Frequencies are bin centres, without peak interpolation. Acceptance is graded to one bin.
 - One `harmonics` and one `sidebands` setting covers every family.
 - 18 dB is conservative for Welch-averaged spectra, where a lower threshold would be safe. Zero false lines at default settings was preferred.
@@ -53,5 +54,3 @@ All records are frozen, slotted dataclasses.
 ## Open questions
 
 - Should the presence threshold scale with the number of Welch averages?
-- `read_signal` reads comma-separated numbers with an optional header. Semicolons, decimal commas and unit rows are not handled.
-- Labels of separate peaks less than about 4 px apart still overlap in the plot.

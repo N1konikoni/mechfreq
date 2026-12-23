@@ -1,19 +1,47 @@
 [build-system]
-requires = ["setuptools>=68"]
+# 77 is the first release that accepts an SPDX string in project.license (PEP 639).
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "mechfreq"
-version = "0.1.0"
+version = "0.2.0"
 description = "Characteristic vibration frequencies of drive trains (shafts, belts, gears, bearings), matched against measured spectra."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "MIT" }
+# PEP 639 license expression. It replaces the "License ::" classifier, which setuptools
+# rejects next to an expression.
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "N1konikoni" }]
+keywords = [
+    "vibration",
+    "condition monitoring",
+    "bearing",
+    "gear",
+    "envelope spectrum",
+    "predictive maintenance",
+]
+classifiers = [
+    "Intended Audience :: Manufacturing",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering",
+]
 dependencies = ["numpy>=1.24", "scipy>=1.10", "matplotlib>=3.7"]
 
 [project.optional-dependencies]
 test = ["pytest>=7"]
+
+[project.urls]
+Homepage = "https://github.com/N1konikoni/mechfreq"
+Source = "https://github.com/N1konikoni/mechfreq"
+Issues = "https://github.com/N1konikoni/mechfreq/issues"
 
 [project.scripts]
 mechfreq = "mechfreq.cli:main"

@@ -1,12 +1,15 @@
-"""Command line. Parses arguments, calls the library, prints. No logic of its own.
+"""Command line. Parses arguments, calls the library, prints. Its one piece of logic is how annotate
+reports lines that share a peak (see _cmd_annotate).
+
+    python -m mechfreq --version
 
     python -m mechfreq lines SPEC [--rpm R | --hz F] [--harmonics 3] [--sidebands 2] [--csv PATH]
     python -m mechfreq annotate SPEC SIGNAL [--fs FS] [--column NAME] [--rpm R | --hz F]
                      [--harmonics 3] [--sidebands 2] [--envelope] [--band LO HI] [--df DF]
-                     [--rel-tol 0.01] [--min-snr-db 18] [--fmax F] [--out PREFIX]
+                     [--window hann] [--rel-tol 0.01] [--min-snr-db 18] [--fmax F] [--log] [--out PREFIX]
 
-Defaults for --harmonics, --sidebands, --rel-tol and --min-snr-db are read from lines() and match(),
-so the command line and the library always agree.
+Defaults for --harmonics, --sidebands, --window, --rel-tol and --min-snr-db are read from lines(),
+spectrum() and match(), so the command line and the library always agree.
 
 Exit status: 0 on success, 2 on InputError or bad arguments (message on stderr, no traceback),
 1 when an output file cannot be written.
@@ -15,19 +18,29 @@ Exit status: 0 on success, 2 on InputError or bad arguments (message on stderr, 
 from __future__ import annotations
 
 import argparse
+import csv
 import math
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from . import __version__
 from .dsp import envelope_spectrum, match, spectrum
-from .fileio import load, read_signal, write_csv
+from .fileio import load, read_signal, to_rows, write_csv
 from .frequencies import lines
 from .model import InputError, Machine
-from .plotting import plot
+from .plotting import peaks, plot
 
 LINES_DEFAULTS = lines.__kwdefaults__
 MATCH_DEFAULTS = match.__kwdefaults__
+SPECTRUM_DEFAULTS = spectrum.__kwdefaults__
+SIGNAL_FILES = """\
+input files:
+  SIGNAL is CSV, TSV or space-separated text, with or without a header row.
+  The sample rate comes from a time column named time or t, units allowed
+  ("Time (s)", "time_s"), or from --fs.
+  With several data columns, pick the channel with --column NAME.
+  MATLAB .mat files need --fs and usually --column (the variable name)."""
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -58,27 +71,35 @@ def _parser() -> argparse.ArgumentParser:
 
     parser = argparse.ArgumentParser(prog="mechfreq", description="Characteristic vibration frequencies "
                                      "of a drive train, checked against a measured spectrum.")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_lines = sub.add_parser("lines", parents=[common], help="list the expected lines of a machine")
     p_lines.add_argument("--csv", metavar="PATH", help="also write every line with all fields to PATH")
     p_lines.set_defaults(func=_cmd_lines)
 
-    p_ann = sub.add_parser("annotate", parents=[common],
+    p_ann = sub.add_parser("annotate", parents=[common], epilog=SIGNAL_FILES,
+                           formatter_class=argparse.RawDescriptionHelpFormatter,
                            help="match a recorded signal against the expected lines, write PNG and CSV")
-    p_ann.add_argument("signal", help="CSV signal: one data column, optional time column")
-    p_ann.add_argument("--fs", type=float, help="sample rate in Hz, needed when there is no time column")
-    p_ann.add_argument("--column", metavar="NAME", help="data column by header name")
+    p_ann.add_argument("signal", help="recorded signal file (see input files below)")
+    p_ann.add_argument("--fs", type=float, help="sample rate in Hz; needed when there is no time column and for "
+                       ".mat files, and used instead of the time column when given")
+    p_ann.add_argument("--column", metavar="NAME",
+                       help="channel to read: column header, or variable name in a .mat file")
     p_ann.add_argument("--envelope", action="store_true", help="use the envelope spectrum (bearing faults)")
     p_ann.add_argument("--band", type=float, nargs=2, metavar=("LO", "HI"),
                        help="band-pass in Hz before the envelope; needs --envelope")
     p_ann.add_argument("--df", type=float, help="Welch averaging with bins of about DF Hz (default: one periodogram)")
+    p_ann.add_argument("--window", metavar="NAME", default=SPECTRUM_DEFAULTS["window"],
+                       help="analysis window (default %(default)s); flattop gives accurate peak amplitudes "
+                       "between bins, hann gives finer resolution")
     p_ann.add_argument("--rel-tol", type=float, default=MATCH_DEFAULTS["rel_tol"],
                        help="search window, fraction of the line Hz (default %(default)g)")
     p_ann.add_argument("--min-snr-db", type=float, default=MATCH_DEFAULTS["min_snr_db"],
                        help="presence threshold in dB (default %(default)g)")
     p_ann.add_argument("--fmax", type=float,
                        help="upper x limit of the plot in Hz (default: 10 %% above the highest expected line)")
+    p_ann.add_argument("--log", action="store_true", help="logarithmic amplitude axis, so weak lines stay visible")
     p_ann.add_argument("--out", metavar="PREFIX",
                        help="write PREFIX.png and PREFIX.csv (default: SIGNAL without suffix + _matches)")
     p_ann.set_defaults(func=_cmd_annotate)
@@ -103,8 +124,13 @@ def _cmd_annotate(args: argparse.Namespace) -> int:
     Writes PREFIX.png and PREFIX.csv, where PREFIX defaults to SIGNAL's path minus its suffix
     plus "_matches" (never the input file itself). The CSV has one row per expected line;
     lines the spectrum cannot observe have nan in found_hz, amplitude and snr_db.
-    Prints the present lines sorted by SNR and a one-line summary:
-    "wrote out/conveyor.png, out/conveyor.csv: 133 lines, 129 observable, 4 present".
+
+    Lines that find the same bin share one peak (plotting.peaks). The console prints one row per
+    peak, sorted by SNR, labelled with the line nearest the peak; the others go in the `also`
+    column, so a far line never reads as a finding of its own. The CSV adds peak_rank (1 for the
+    nearest present line on its bin, 2, 3, ... for farther ones, empty when not present) and
+    same_peak_as (the rank-1 label when peak_rank > 1). A one-line summary closes:
+    "wrote out/conveyor.png, out/conveyor.csv: 133 lines, 129 observable, 6 present, 4 distinct peaks".
     """
     if args.band is not None and not args.envelope:
         raise InputError("--band sets the envelope band-pass; add --envelope")
@@ -116,28 +142,45 @@ def _cmd_annotate(args: argparse.Namespace) -> int:
         raise InputError(f"--out {prefix} would overwrite the input signal {args.signal}")
 
     sig = read_signal(args.signal, fs=args.fs, column=args.column)
+    source = "--fs" if args.fs is not None else "the time column"
+    print(f"read {sig.x.size} samples at {sig.fs:.6g} Hz (from {source}), {sig.x.size / sig.fs:.6g} s")
     if args.envelope:
-        spec = envelope_spectrum(sig, band=tuple(args.band) if args.band else None, df=args.df)
+        spec = envelope_spectrum(sig, band=tuple(args.band) if args.band else None, df=args.df,
+                                 window=args.window)
     else:
-        spec = spectrum(sig, df=args.df)
+        spec = spectrum(sig, df=args.df, window=args.window)
     ms = match(spec, lines(m, harmonics=args.harmonics, sidebands=args.sidebands),
                rel_tol=args.rel_tol, min_snr_db=args.min_snr_db)
 
-    kind = "envelope spectrum" if args.envelope else "spectrum"
-    title = f"{Path(args.signal).name}: {kind}, {m.reference} at {m.rpm:.6g} rpm"
+    kind = "spectrum"
+    if args.envelope:
+        kind = "envelope spectrum" + (f" {args.band[0]:g}-{args.band[1]:g} Hz" if args.band else "")
+    title = f"{Path(args.signal).name}: {kind}, {args.window} window, {m.reference} at {m.rpm:.6g} rpm"
     Path(png).parent.mkdir(parents=True, exist_ok=True)
     fmax = args.fmax if args.fmax is not None else min(spec.fmax, 1.1 * max(x.line.hz for x in ms))
-    plot(spec, ms, fmax=fmax, title=title).figure.savefig(png, dpi=150)
-    write_csv(csv_path, ms)
+    plot(spec, ms, fmax=fmax, title=title, logy=args.log).figure.savefig(png, dpi=150)
 
-    present = sorted((x for x in ms if x.present), key=lambda x: x.snr_db, reverse=True)
-    if present:
-        w = max(len("label"), *(len(x.line.label) for x in present))
-        print(f"{'label':<{w}} {'line_hz':>11} {'found_hz':>11} {'amplitude':>11} {'snr_db':>7}")
-        for x in present:
-            print(f"{x.line.label:<{w}} {x.line.hz:11.4f} {x.found_hz:11.4f} {x.amplitude:11.4g} {x.snr_db:7.1f}")
+    groups = peaks(ms)
+    rank = {x: (i, group[0].line.label if i > 1 else None) for group in groups for i, x in enumerate(group, 1)}
+    rows = to_rows(ms)
+    for row, x in zip(rows, ms):
+        row["peak_rank"], row["same_peak_as"] = rank.get(x, (None, None))
+    with open(csv_path, "w", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+
+    groups.sort(key=lambda group: group[0].snr_db, reverse=True)
+    if groups:
+        w = max(len("label"), *(len(group[0].line.label) for group in groups))
+        print(f"{'label':<{w}} {'line_hz':>11} {'found_hz':>11} {'amplitude':>11} {'snr_db':>7}  also")
+        for x, *also in groups:
+            print(f"{x.line.label:<{w}} {x.line.hz:11.4f} {x.found_hz:11.4f} {x.amplitude:11.4g} {x.snr_db:7.1f}  "
+                  f"{', '.join(o.line.label for o in also)}".rstrip())
     observable = sum(not math.isnan(x.found_hz) for x in ms)
-    print(f"wrote {png}, {csv_path}: {len(ms)} lines, {observable} observable, {len(present)} present")
+    present = sum(x.present for x in ms)
+    print(f"wrote {png}, {csv_path}: {len(ms)} lines, {observable} observable, {present} present, "
+          f"{len(groups)} distinct peaks")
     return 0
 
 

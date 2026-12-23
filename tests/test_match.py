@@ -38,7 +38,8 @@ def mesh_lines(f_in: float, harmonics: int = 3, sidebands: int = 2) -> list[Freq
                     add("mesh", Kind.GMF, h, h * gmf + sign * k * hz, sign * k, shaft)
     g = math.gcd(Z_DRIVER, Z_DRIVEN)
     add("mesh", Kind.HTF, 1, gmf * g / (Z_DRIVER * Z_DRIVEN))
-    add("mesh", Kind.APF, 1, gmf / g)
+    if g > 1:
+        add("mesh", Kind.APF, 1, gmf / g)
     return out
 
 

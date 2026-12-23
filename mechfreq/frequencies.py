@@ -22,7 +22,7 @@ class Kind(StrEnum):
     BELT = "belt"    # belt pass: pi * D_driver * f_driver / L
     GMF = "gmf"      # gear mesh: teeth * shaft speed
     HTF = "htf"      # hunting tooth: GMF * gcd / (z1 * z2)
-    APF = "apf"      # assembly phase passage: GMF / gcd
+    APF = "apf"      # assembly phase passage: GMF / gcd, only when gcd > 1
     FTF = "ftf"      # cage (fundamental train)
     BPFO = "bpfo"    # ball pass, outer race
     BPFI = "bpfi"    # ball pass, inner race
@@ -79,7 +79,9 @@ def lines(machine: Machine, *, harmonics: int = 3, sidebands: int = 2) -> tuple[
     Families, per component:
       shaft    1..H x f_shaft
       belt     1..H x pi * driver_diameter * f_driver / length
-      mesh     GMF = driver_teeth * f_driver, harmonics, sidebands; HTF; APF
+      mesh     GMF = driver_teeth * f_driver, harmonics, sidebands; HTF; APF when
+               gcd(driver_teeth, driven_teeth) > 1. With gcd = 1, APF = GMF / 1 would
+               repeat 1xGMF, so it is left out.
       bearing  FTF, BPFO, BPFI (+ sidebands), BDF, each 1..H, times f_shaft;
                BSF at harmonic 1 only. Ball spin is a kinematic reference, not a fault
                line, and "2xBSF" would sit on 1xBDF under a label easy to misread as
@@ -87,7 +89,7 @@ def lines(machine: Machine, *, harmonics: int = 3, sidebands: int = 2) -> tuple[
 
     Output order: shafts, then connections, then bearings, each in declaration order.
     Labels are unique within the result. Sort by `.hz` if you want spectral order.
-    APF equals GMF when gcd = 1 and 1xBSF is half of 1xBDF; all are emitted, with distinct labels.
+    1xBSF is half of 1xBDF; both are emitted, with distinct labels.
 
     Raises InputError for harmonics < 1 or sidebands < 0 (caller arguments are a boundary).
     """
@@ -118,7 +120,8 @@ def lines(machine: Machine, *, harmonics: int = 3, sidebands: int = 2) -> tuple[
                         emit(c.name, Kind.GMF, h, so, k, mod)
                 g = math.gcd(c.driver_teeth, c.driven_teeth)
                 emit(c.name, Kind.HTF, 1, gmf * g / (c.driver_teeth * c.driven_teeth))
-                emit(c.name, Kind.APF, 1, gmf / g)
+                if g > 1:
+                    emit(c.name, Kind.APF, 1, gmf / g)
             case _:
                 assert_never(c)
 

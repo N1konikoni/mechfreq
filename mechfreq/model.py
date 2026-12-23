@@ -18,6 +18,7 @@ import re
 from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from difflib import get_close_matches
 from types import MappingProxyType
 from typing import Any, assert_never
 
@@ -195,18 +196,20 @@ def machine(raw: Mapping[str, Any]) -> Machine:
         bearing.<name> = {shaft, geometry = {n, d, D, contact_deg = 0}}
                        | {shaft, multiples = {ftf, bpfo, bpfi, bsf | bdf}}
 
-    Unknown keys are errors (a typo like `slipp` must not be silently ignored).
+    Unknown keys are errors (a typo like `slipp` must not be silently ignored), and
+    the message suggests the closest allowed key.
     Errors raise InputError whose message starts with the dotted path.
     """
-    top = _Fields(raw, path="")
+    top = _Fields(raw, "", ("shafts", "reference", "belt", "mesh", "bearing"))
     shafts = top.names("shafts")
-    ref = top.table("reference", required=True)
-    reference = ref.name("shaft")
-    ref_hz = _one_speed(ref.opt_number("rpm"), ref.opt_number("hz"), ref.path)
+    ref = top.table("reference", ("shaft", "rpm", "hz"), required=True)
+    reference, rpm, hz = ref.name("shaft"), ref.opt_number("rpm"), ref.opt_number("hz")
     ref.close()
-    belts = [_belt(name, f) for name, f in top.keyed("belt")]
-    meshes = [_mesh(name, f) for name, f in top.keyed("mesh")]
-    bearings = [_bearing(name, f) for name, f in top.keyed("bearing")]
+    ref_hz = _one_speed(rpm, hz, ref.path)
+    belts = [_belt(name, f) for name, f in
+             top.keyed("belt", ("driver", "driver_diameter", "driven", "driven_diameter", "length", "slip"))]
+    meshes = [_mesh(name, f) for name, f in top.keyed("mesh", ("driver", "driver_teeth", "driven", "driven_teeth"))]
+    bearings = [_bearing(name, f) for name, f in top.keyed("bearing", ("shaft", "geometry", "multiples"))]
     top.close()
     connections: tuple[Connection, ...] = (*belts, *meshes)
 
@@ -347,7 +350,8 @@ def _bearing(name: str, f: _Fields) -> Bearing:
                  for every bearing with a stationary outer race.
     """
     shaft = f.name("shaft")
-    geometry, multiples = f.table("geometry"), f.table("multiples")
+    geometry = f.table("geometry", ("n", "d", "D", "contact_deg"))
+    multiples = f.table("multiples", ("ftf", "bpfo", "bpfi", "bsf", "bdf"))
     f.close()
     if (geometry is None) == (multiples is None):
         raise InputError(f"{f.path}: give exactly one of 'geometry' or 'multiples'")
@@ -364,10 +368,10 @@ def _bearing(name: str, f: _Fields) -> Bearing:
     assert multiples is not None
     ftf, bpfo, bpfi = multiples.positive("ftf"), multiples.positive("bpfo"), multiples.positive("bpfi")
     bsf, bdf = multiples.opt_number("bsf"), multiples.opt_number("bdf")
+    multiples.close()
     if (bsf is None) == (bdf is None):
         raise InputError(f"{multiples.path}: give exactly one of bsf or bdf")
     bsf = multiples.positive("bsf") if bdf is None else multiples.positive("bdf") / 2
-    multiples.close()
     if not ftf < 0.5:
         raise InputError(f"{multiples.path}: ftf ({ftf}) must be smaller than 0.5 with a stationary outer race; "
                          "values look swapped, or are not multiples of shaft speed")
@@ -385,29 +389,46 @@ def _is_integer(v: object) -> bool:
 
 
 class _Fields:
-    """Typed reader over one table of untrusted input.
+    """Typed reader over one table of untrusted input, with the table's keys in `allowed`.
 
-    Every accessor raises InputError prefixed with the table's dotted path and
-    records the key as consumed. `close()` rejects any key nobody asked for,
-    listing the allowed keys. This keeps all of machine()'s checks the same shape.
+    Every accessor raises InputError prefixed with the table's dotted path.
+    `close()` rejects keys outside `allowed`. A missing required key also names
+    those unknown keys, because one of them is usually the misspelt key. This
+    keeps all of machine()'s checks the same shape.
     """
 
-    def __init__(self, raw: object, path: str) -> None:
+    def __init__(self, raw: object, path: str, allowed: tuple[str, ...]) -> None:
         if not isinstance(raw, Mapping):
             raise InputError(f"{path or 'machine'}: must be a table, got {raw!r}")
         self.raw = raw
         self.path = path
-        self.asked: dict[str, None] = {}
+        self.allowed = allowed
 
     def _key(self, key: str) -> str:
-        self.asked[key] = None
+        assert key in self.allowed, f"{key!r} read but not in allowed {self.allowed}"
         return f"{self.path}.{key}" if self.path else key
 
     def _required(self, key: str) -> tuple[str, Any]:
         where = self._key(key)
         if key not in self.raw:
-            raise InputError(f"{where}: missing required key")
+            names, guess = self._unknown()
+            raise InputError(f"{where}: missing required key" + (f" (found {names}{guess})" if names else ""))
         return where, self.raw[key]
+
+    def _unknown(self) -> tuple[str, str]:
+        """("unknown key 'slipp'", "; did you mean 'slip'?") for keys outside `allowed`; ("", "") if none.
+
+        Guesses come from difflib on lower-cased keys, so 'BPFO' suggests 'bpfo'. When
+        the best guess fits several allowed keys up to case (d and D), all are listed.
+        """
+        unknown = [k for k in self.raw if k not in self.allowed]
+        if not unknown:
+            return "", ""
+        lowered = [a.lower() for a in self.allowed]
+        guesses = dict.fromkeys(a for k in unknown for m in get_close_matches(str(k).lower(), lowered, n=1)
+                                for a in self.allowed if a.lower() == m)
+        names = f"unknown key{'s' if len(unknown) > 1 else ''} {', '.join(map(repr, unknown))}"
+        return names, (f"; did you mean {', '.join(map(repr, guesses))}?" if guesses else "")
 
     def name(self, key: str) -> str:
         """Required string matching NAME_RE."""
@@ -458,29 +479,33 @@ class _Fields:
             raise InputError(f"{where}: must be a number in [{lo}, {hi}), got {v!r}")
         return float(v)
 
-    def table(self, key: str, *, required: bool = False) -> _Fields | None:
-        """Sub-table at `key` as a reader with path f"{path}.{key}"."""
+    def table(self, key: str, allowed: tuple[str, ...], *, required: bool = False) -> _Fields | None:
+        """Sub-table at `key` as a reader with path f"{path}.{key}" and keys `allowed`."""
         if required:
             where, v = self._required(key)
         else:
             where, v = self._key(key), self.raw.get(key)
             if v is None:
                 return None
-        return _Fields(v, where)
+        return _Fields(v, where, allowed)
 
-    def keyed(self, key: str) -> list[tuple[str, _Fields]]:
-        """Keyed tables like [mesh.<name>]: (name, reader) pairs in file order; names checked against NAME_RE."""
-        group = self.table(key)
+    def keyed(self, key: str, allowed: tuple[str, ...]) -> list[tuple[str, _Fields]]:
+        """Keyed tables like [mesh.<name>]: (name, reader) pairs in file order; names checked against NAME_RE.
+
+        Each reader has keys `allowed`. The group itself is keyed by free names, so it has no schema.
+        """
+        group = self.table(key, ())
         if group is None:
             return []
-        return [(_check_name(group.path, name), _Fields(sub, f"{group.path}.{name}")) for name, sub in group.raw.items()]
+        return [(_check_name(group.path, name), _Fields(sub, f"{group.path}.{name}", allowed))
+                for name, sub in group.raw.items()]
 
     def close(self) -> None:
-        """InputError(f"{path}: unknown key 'slipp' (allowed: driver, ..., slip)") if any key was not read."""
-        for key in self.raw:
-            if key not in self.asked:
-                prefix = f"{self.path}: " if self.path else ""
-                raise InputError(f"{prefix}unknown key '{key}' (allowed: {', '.join(self.asked)})")
+        """InputError(f"{path}: unknown key 'slipp' (allowed: driver, ..., slip); did you mean 'slip'?")."""
+        names, guess = self._unknown()
+        if names:
+            prefix = f"{self.path}: " if self.path else ""
+            raise InputError(f"{prefix}{names} (allowed: {', '.join(self.allowed)}){guess}")
 
 
 def _check_name(where: str, v: object) -> str:

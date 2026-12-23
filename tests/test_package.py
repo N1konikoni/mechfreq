@@ -11,13 +11,17 @@ import tomllib
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 import mechfreq as mf
 from mechfreq.dsp import Match, Spectrum
 from mechfreq.frequencies import FreqLine, Kind
+from mechfreq.plotting import PALETTE, peaks
 
 REPO = Path(__file__).resolve().parent.parent
 PACKAGE = REPO / "mechfreq"
+EXAMPLES = REPO / "examples"
+STAGE2_CLUSTER_HZ = [74.75, 77.25, 78.75, 80.0, 82.75]
 ALLOWED = {"numpy", "scipy", "matplotlib"}
 STDLIB_ONLY = {"model.py", "frequencies.py"}
 
@@ -99,14 +103,67 @@ def test_plot_one_annotation_per_found_bin_closest_first():
     assert sorted(round(l.get_xdata()[0], 6) for l in ax.lines if l.get_linestyle() == ":") == [49.9, 50.4]
 
 
-def test_plot_palette_skips_grey():
+def test_peaks_groups_present_matches_by_bin_nearest_first():
+    near = FreqLine("brg", Kind.BPFO, 1, 0, None, 49.9, 1.996)
+    far = FreqLine("stage1", Kind.GMF, 1, 0, None, 50.4, 2.016)
+    low = FreqLine("shaft", Kind.SHAFT, 1, 0, None, 25.0, 1.0)
+    absent = FreqLine("shaft", Kind.SHAFT, 2, 0, None, 50.0, 2.0)
+    ms = [Match(far, 50.0, 0.5, 30.0, True), Match(absent, 50.0, 0.5, 30.0, False),
+          Match(near, 50.0, 0.5, 30.0, True), Match(low, 25.0, 0.1, 20.0, True)]
+    assert [[m.line for m in group] for group in peaks(ms)] == [[low], [near, far]]
+
+
+def test_plot_labels_sit_on_white_boxes_above_the_dotted_lines():
     from matplotlib.colors import to_hex
 
+    spec, matches = hand_built()
+    ax = mf.plot(spec, matches, fmax=200)
+    (label,) = ax.texts
+    box = label.get_bbox_patch()
+    assert to_hex(box.get_facecolor(), keep_alpha=False) == "#ffffff" and box.get_alpha() >= 0.8
+    assert label.get_zorder() > max(line.get_zorder() for line in ax.lines)
+
+
+def test_plot_palette_is_tab20_without_grey():
+    from matplotlib import colormaps
+    from matplotlib.colors import to_hex
+
+    tab20 = [to_hex(c) for c in colormaps["tab20"].colors]
+    grey = set(tab20[14:16])
+    assert to_hex("C7") in grey
+    assert sorted(PALETTE) == sorted(set(tab20) - grey)
+
     spec, _ = hand_built()
-    lines = [FreqLine(f"c{i}", Kind.SHAFT, 1, 0, None, 10.0 + i, 1.0) for i in range(10)]
+    lines = [FreqLine(f"c{i}", Kind.SHAFT, 1, 0, None, 10.0 + i, 1.0) for i in range(18)]
     ax = mf.plot(spec, [Match(x, x.hz, 0.01, 1.0, False) for x in lines], fmax=200)
     colours = [to_hex(h.get_color()) for h in ax.get_legend().legend_handles]
-    assert len(colours) == 10 and to_hex("C7") not in colours
+    assert len(set(colours)) == 18 and not grey & set(colours)
+    assert colours[:9] == [to_hex(f"C{i}") for i in range(10) if i != 7]
+
+
+@pytest.mark.parametrize("logy", [False, True], ids=["linear", "log"])
+def test_plot_labels_do_not_overlap(logy):
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    spec = mf.spectrum(mf.read_signal(EXAMPLES / "conveyor_signal.csv"))
+    ax = mf.plot(spec, mf.match(spec, mf.lines(mf.load(EXAMPLES / "conveyor.toml"))), fmax=320,
+                 title="conveyor", logy=logy)
+    assert ax.get_yscale() == ("log" if logy else "linear")
+    assert sorted(t.xy[0] for t in ax.texts if 70 < t.xy[0] < 90) == pytest.approx(STAGE2_CLUSTER_HZ)
+    assert all(t.arrow_patch is not None for t in ax.texts)
+
+    fig = ax.figure
+    canvas = FigureCanvasAgg(fig)
+    for dpi in (fig.dpi, 150):
+        fig.set_dpi(dpi)
+        canvas.draw()
+        renderer = canvas.get_renderer()
+        frame, title = ax.get_window_extent(renderer), ax.title.get_window_extent(renderer)
+        boxes = [t.get_bbox_patch().get_window_extent(renderer) for t in ax.texts]
+        for i, (t, a) in enumerate(zip(ax.texts, boxes)):
+            assert frame.x0 <= a.x0 and a.x1 <= frame.x1 and a.y1 <= frame.y1 < title.y0, (dpi, t.get_text())
+            for u, b in zip(ax.texts[i + 1:], boxes[i + 1:]):
+                assert not a.overlaps(b), (dpi, t.get_text(), u.get_text())
 
 
 def test_plot_into_given_axes():

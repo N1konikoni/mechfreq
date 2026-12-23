@@ -105,6 +105,37 @@ SPEC_CASES = [
      r"^bearing\.motor_de\.multiples: .*look swapped"),
 ]
 
+TYPO_CASES = [
+    ("driven_teeth_typo", lambda r: _put(_drop(r, "mesh.stage1.driven_teeth"), "mesh.stage1.driven_teth", 71),
+     r"^mesh\.stage1\.driven_teeth: missing required key "
+     r"\(found unknown key 'driven_teth'; did you mean 'driven_teeth'\?\)$"),
+    ("bpfo_upper_case",
+     lambda r: _put(_drop(r, "bearing.motor_de.multiples.bpfo"), "bearing.motor_de.multiples.BPFO", 3.5848),
+     r"^bearing\.motor_de\.multiples\.bpfo: missing required key \(found unknown key 'BPFO'; did you mean 'bpfo'\?\)$"),
+    ("two_teeth_typos",
+     lambda r: _put(_put(_drop(_drop(r, "mesh.stage1.driver_teeth"), "mesh.stage1.driven_teeth"),
+                         "mesh.stage1.driver_teth", 23), "mesh.stage1.driven_teth", 71),
+     r"^mesh\.stage1\.driver_teeth: missing required key \(found unknown keys 'driver_teth', 'driven_teth'; "
+     r"did you mean 'driver_teeth', 'driven_teeth'\?\)$"),
+    ("missing_key_beside_unrelated_unknown",
+     lambda r: _put(_drop(r, "belt.vbelt.length"), "belt.vbelt.colour", "black"),
+     r"^belt\.vbelt\.length: missing required key \(found unknown key 'colour'\)$"),
+    ("d_or_D", lambda r: _put(_drop(r, "bearing.input_de.geometry.D"), "bearing.input_de.geometry.DD", 39.04),
+     r"^bearing\.input_de\.geometry\.D: missing required key \(found unknown key 'DD'; did you mean 'd', 'D'\?\)$"),
+    ("slip_typo_suggestion", lambda r: _put(_drop(r, "belt.vbelt.slip"), "belt.vbelt.slipp", 0.015),
+     r"^belt\.vbelt: unknown key 'slipp' \(allowed: driver, driver_diameter, driven, driven_diameter, length, slip\); "
+     r"did you mean 'slip'\?$"),
+    ("unknown_key_without_suggestion", lambda r: _put(r, "belt.vbelt.colour", "black"),
+     r"^belt\.vbelt: unknown key 'colour' \(allowed: [\w, ]+\)$"),
+    ("category_typo", lambda r: _put(r, "meshes", r.pop("mesh")),
+     r"^unknown key 'meshes' \(allowed: shafts, reference, belt, mesh, bearing\); did you mean 'mesh'\?$"),
+    ("rpm_upper_case", lambda r: _put(_drop(r, "reference.rpm"), "reference.RPM", 1480),
+     r"^reference: unknown key 'RPM' \(allowed: shaft, rpm, hz\); did you mean 'rpm'\?$"),
+    ("bdf_upper_case",
+     lambda r: _put(_drop(r, "bearing.motor_de.multiples.bdf"), "bearing.motor_de.multiples.BDF", 4.7135),
+     r"^bearing\.motor_de\.multiples: unknown key 'BDF' \(allowed: ftf, bpfo, bpfi, bsf, bdf\); did you mean 'bdf'\?$"),
+]
+
 
 def test_unmutated_spec_is_valid(conveyor_raw):
     mf.machine(conveyor_raw)
@@ -115,6 +146,12 @@ def test_a8_invalid_spec(conveyor_raw, mutate, fragment):
     raw = mutate(conveyor_raw)
     with pytest.raises(mf.InputError, match=fragment):
         mf.machine(raw)
+
+
+@pytest.mark.parametrize("mutate, message", [c[1:] for c in TYPO_CASES], ids=[c[0] for c in TYPO_CASES])
+def test_a8_misspelt_key_is_named_with_a_suggestion(conveyor_raw, mutate, message):
+    with pytest.raises(mf.InputError, match=message):
+        mf.machine(mutate(conveyor_raw))
 
 
 def _cwru():

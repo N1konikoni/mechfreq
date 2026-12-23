@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using the metadata from this file."
+type: software
+title: mechfreq
+abstract: "Characteristic vibration frequencies of a mechanical drive train, checked against a measured spectrum."
+authors:
+  - alias: N1konikoni
+version: "0.2.0"
+license: MIT
+repository-code: "https://github.com/N1konikoni/mechfreq"
+keywords:
+  - vibration
+  - condition monitoring
+  - bearing
+  - gear
+  - envelope spectrum
+  - predictive maintenance

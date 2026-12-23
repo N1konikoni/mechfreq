@@ -16,7 +16,7 @@ from conftest import REPO
 README = (REPO / "README.md").read_text(encoding="utf-8")
 BLOCKS = re.findall(r"```(\w+)\n(.*?)```", README, flags=re.S)
 COMMANDS = [line[2:] for lang, body in BLOCKS if lang == "console"
-            for line in body.splitlines() if line.startswith("$ python -m mechfreq")]
+            for line in body.splitlines() if line.startswith(("$ python -m mechfreq", "$ mechfreq"))]
 PYTHON = [body for lang, body in BLOCKS if lang == "python"]
 SHOWN_OUTPUT = {BLOCKS[i][1]: BLOCKS[i + 1][1] for i in range(len(BLOCKS) - 1)
                 if BLOCKS[i][0] == "python" and BLOCKS[i + 1][0] == "text"}
@@ -35,7 +35,8 @@ def test_readme_has_examples():
 
 @pytest.mark.parametrize("command", COMMANDS)
 def test_readme_console_commands(command, workdir):
-    argv = [sys.executable, *shlex.split(command)[1:]]
+    words = shlex.split(command)
+    argv = [sys.executable, "-m", "mechfreq", *words[1:]] if words[0] == "mechfreq" else [sys.executable, *words[1:]]
     env = {**os.environ, "PYTHONPATH": str(REPO), "MPLBACKEND": "Agg"}
     done = subprocess.run(argv, cwd=workdir, env=env, capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stderr
