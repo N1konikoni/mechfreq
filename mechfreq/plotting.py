@@ -30,6 +30,10 @@ BOX_PAD_PT = 0.8
 """Padding of the white box behind each label, which keeps the dotted lines from cutting through its text."""
 TOP_PAD_PT = 4.0
 """Smallest gap between the highest label and the top of the axes, which keeps labels off the title."""
+SIZE_SLACK = 0.1
+"""Fraction added to each measured label box. Text extents do not scale exactly with dpi (label
+heights differ by up to 6 % between 60 and 300 dpi with matplotlib 3.11), and a figure laid out
+at one dpi is often saved at another."""
 
 
 def peaks(matches: Iterable[Match]) -> list[list[Match]]:
@@ -112,11 +116,11 @@ def _fit_labels(ax: Axes, labels: list[Annotation], amp: NDArray[np.float64], lo
     A label is measured by its white box, since an Annotation's own extent includes its leader line.
 
     With f the axis scale (identity or log10), b the bottom of the axis and H the axes height in
-    pixels, a label of height h above a peak of amplitude a fits when
+    pixels, a label of height h (its box plus SIZE_SLACK) above a peak of amplitude a fits when
     f(top) - f(b) >= (f(a) - f(b)) * H / (H - rise - pad - h). The denominator is kept at 0.2 H or
     more, so a label nearly as tall as the axes sticks out at the top instead of flattening the plot.
-    The figure is laid out before measuring and again after the range changes, since new tick labels
-    can change the axes width.
+    Setting the range changes the tick labels, and a new layout can change H, so the range is
+    recomputed until H holds still. The label boxes themselves do not depend on the range.
     """
     fig = ax.figure.figure  # the root Figure, also for an Axes inside a SubFigure
     pt = fig.dpi / 72
@@ -131,20 +135,23 @@ def _fit_labels(ax: Axes, labels: list[Annotation], amp: NDArray[np.float64], lo
         f, f_inv = (lambda v: v), (lambda v: v)
 
     fig.draw_without_rendering()
-    height = ax.get_window_extent().height
     size = [t.get_bbox_patch().get_window_extent() for t in labels]
-    need = [1.1 * (f(float(amp.max())) - f(bottom))]
-    for t, s in zip(labels, size):
-        room = height - (RISE_PT + TOP_PAD_PT) * pt - s.height
-        need.append((f(t.xy[1]) - f(bottom)) * height / max(room, 0.2 * height))
-    ax.set_ylim(bottom, f_inv(f(bottom) + max(need)) or 1.0)
+    for _ in range(5):
+        height = ax.get_window_extent().height
+        need = [1.1 * (f(float(amp.max())) - f(bottom))]
+        for t, s in zip(labels, size):
+            room = height - (RISE_PT + TOP_PAD_PT) * pt - (1 + SIZE_SLACK) * s.height
+            need.append((f(t.xy[1]) - f(bottom)) * height / max(room, 0.2 * height))
+        ax.set_ylim(bottom, f_inv(f(bottom) + max(need)) or 1.0)
+        fig.draw_without_rendering()
+        if ax.get_window_extent().height == height:
+            break
     if not labels:
         return
 
-    fig.draw_without_rendering()
     box = ax.get_window_extent()
     marker_x = ax.transData.transform([t.xy for t in labels])[:, 0]
-    width = np.array([s.width for s in size])
+    width = np.array([(1 + SIZE_SLACK) * s.width for s in size])
     centre = _spread(marker_x, width, box.x0, box.x1, GAP_PT * pt)
     for t, dx in zip(labels, (centre - marker_x) / pt):
         t.xyann = (float(dx), RISE_PT)

@@ -154,7 +154,7 @@ def test_plot_labels_do_not_overlap(logy):
 
     fig = ax.figure
     canvas = FigureCanvasAgg(fig)
-    for dpi in (fig.dpi, 150):
+    for dpi in (fig.dpi, 72, 150, 300):
         fig.set_dpi(dpi)
         canvas.draw()
         renderer = canvas.get_renderer()
