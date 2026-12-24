@@ -1,0 +1,13 @@
+# The 6205 bearing of the HUST test rig, for the two hust_*.mat recordings.
+# Dimensions in mm from the paper that describes the dataset (doi 10.1186/s13104-023-06400-4).
+# It gives no pitch diameter; 38.5 is the mean of the bore (25) and the outside diameter (52).
+
+shafts = ["shaft"]
+
+[reference]
+shaft = "shaft"
+rpm = 1492.8                # speed of hust_outer_race.mat; use --rpm 1495.8 for hust_healthy.mat
+
+[bearing.brg]
+shaft = "shaft"
+geometry = { n = 9, d = 7.8, D = 38.5, contact_deg = 0 }

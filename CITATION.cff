@@ -5,7 +5,7 @@ title: mechfreq
 abstract: "Characteristic vibration frequencies of a mechanical drive train, checked against a measured spectrum."
 authors:
   - alias: N1konikoni
-version: "0.2.0"
+version: "0.3.0"
 license: MIT
 repository-code: "https://github.com/N1konikoni/mechfreq"
 keywords:

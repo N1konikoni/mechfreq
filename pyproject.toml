@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mechfreq"
-version = "0.2.0"
+version = "0.3.0"
 description = "Characteristic vibration frequencies of drive trains (shafts, belts, gears, bearings), matched against measured spectra."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -31,6 +31,7 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering",
 ]
 dependencies = ["numpy>=1.24", "scipy>=1.10", "matplotlib>=3.7"]
@@ -40,6 +41,7 @@ test = ["pytest>=7"]
 
 [project.urls]
 Homepage = "https://github.com/N1konikoni/mechfreq"
+Demo = "https://n1konikoni.github.io/mechfreq/"
 Source = "https://github.com/N1konikoni/mechfreq"
 Issues = "https://github.com/N1konikoni/mechfreq/issues"
 
@@ -48,8 +50,13 @@ mechfreq = "mechfreq.cli:main"
 
 # Flat layout: the package directory sits at the repository root, so
 # `python -m mechfreq ...` and `python -m pytest` work from a clone with nothing installed.
+# examples/ is installed as mechfreq/examples, for `mechfreq demo`.
 [tool.setuptools]
-packages = ["mechfreq"]
+packages = ["mechfreq", "mechfreq.examples"]
+package-dir = { "mechfreq.examples" = "examples" }
+
+[tool.setuptools.package-data]
+"mechfreq.examples" = ["*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

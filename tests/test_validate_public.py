@@ -128,10 +128,10 @@ def test_published_tables_come_from_the_published_csv():
         assert block in text
 
 
-def test_readme_quotes_the_published_counts():
+def test_documents_quote_the_published_counts():
     rows = v.read_rows(RESULTS)
-    readme = (REPO / "README.md").read_text(encoding="utf-8")
-    (row,) = re.findall(r"^\| Real recordings \|.*$", readme, flags=re.M)
+    guide, english, chinese = ((REPO / f).read_text(encoding="utf-8") for f in ("docs/guide.md", "README.md", "README.zh-CN.md"))
+    (guide_row,) = re.findall(r"^\| Real recordings \|.*$", guide, flags=re.M)
 
     def counts(test: str, healthy: bool, rule) -> tuple[int, int]:
         some = [r for r in rows if r["test"] == test and (r["truth"] == "healthy") == healthy]
@@ -139,9 +139,15 @@ def test_readme_quotes_the_published_counts():
 
     named = {test: counts(test, False, v.named_right) for test in v.TESTS}
     for test, (a, n) in named.items():
-        assert f"{a} of {n}" in row, test
-    chinese = readme[readme.index("## 中文说明"):]
-    for rig, test in (("CWRU", "CWRU"), ("HUST", "HUST, paper dimensions"), ("UORED", "UORED")):
-        assert "{} {}/{}".format(rig, *named[test]) in chinese
-    healthy = [counts(test, True, v.other_present) for test in ("CWRU", "HUST, paper dimensions", "UORED")]
-    assert "{} of {}, {} of {} and {} of {} recordings of healthy".format(*sum(healthy, ())) in row
+        assert f"{a} of {n}" in guide_row, test
+    assert "{} of {}".format(*named["HUST"]) in english and "{}/{}".format(*named["HUST"]) in chinese
+
+    healthy = {test: counts(test, True, v.other_present) for test in ("CWRU", "HUST, paper dimensions", "UORED")}
+    assert "{} of {}, {} of {} and {} of {} recordings of healthy".format(*sum(healthy.values(), ())) in guide_row
+    for test, (a, n) in healthy.items():
+        draws = [letter == r["truth"][0] for r in rows if r["test"] == test and r["truth"] != "healthy" for letter in r["wrong_named"]]
+        for text, of in ((english, " of "), (chinese, "/")):
+            right = "**{}{}{}**".format(named[test][0], of, named[test][1])
+            wrong = f"{100 * sum(draws) / len(draws):.0f} %"
+            (row,) = re.findall(rf"^\| {test.split(',')[0]} \|.*$", text, flags=re.M)
+            assert row.endswith(f"| {right} | {wrong} | {a}{of}{n} |"), row

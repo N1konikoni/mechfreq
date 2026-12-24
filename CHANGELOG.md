@@ -1,6 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-24)
+
+Trying it out:
+- A [demo page](https://n1konikoni.github.io/mechfreq/) runs mechfreq in the browser, on three examples or on a file of your own, in English and Chinese. The file stays on your computer. `demo/` holds the page, `tools/check_demo.py` tests it in a real Chrome.
+- `mechfreq demo` copies three recordings to a folder and runs `annotate` on each. Two of them are real: excerpts of the HUST dataset (CC BY 4.0) with a cracked outer race and with a healthy bearing.
+- The examples are installed with the package, so nothing has to be downloaded separately.
+
+Documentation:
+- A shorter README, a Chinese one, and `docs/guide.md` with the details that were in the README.
+- `CONTRIBUTING.md` says how to report a wrong result.
+
+Project:
+- Tests also run on Python 3.14, which the demo page uses.
+- A GitHub release builds the package and puts it on PyPI (`publish.yml`); every push to main tests the demo page in Chrome and publishes it (`pages.yml`).
 
 Validation:
 - `tools/validate_public.py` runs mechfreq on 205 public recordings from the CWRU, HUST and UORED bearing rigs. `docs/VALIDATION.md` gives the rules, the results and what failed; `docs/validation_results.csv` has the numbers per recording. The recordings are not included.

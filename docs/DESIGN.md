@@ -11,7 +11,8 @@ mechfreq/
   dsp.py          Signal -> Spectrum -> Match / BandPower. numpy, scipy. Knows FreqLine, not Machine.
   fileio.py       load (TOML), read_signal (delimited text or MATLAB v5 .mat), to_rows, write_csv.
   plotting.py     plot(). Imports matplotlib inside the function and never uses pyplot.
-  cli.py          `lines` and `annotate` subcommands; no logic of its own.
+  samples.py      The recordings of `mechfreq demo` and their options; copies them to a folder.
+  cli.py          `lines`, `annotate` and `demo` subcommands. The demo page (demo/app.py) calls its parser and analysis.
 ```
 
 All records are frozen, slotted dataclasses.
@@ -38,7 +39,7 @@ All records are frozen, slotted dataclasses.
 
 ## Tradeoffs accepted
 
-- Coincident lines of different components within the search tolerance are all listed. APF is the one exception: it is listed only when the tooth counts share a factor, because otherwise it equals GMF exactly. The generator has no special cases, and one peak can satisfy several lines. The README explains how to read that.
+- Coincident lines of different components within the search tolerance are all listed. APF is the one exception: it is listed only when the tooth counts share a factor, because otherwise it equals GMF exactly. The generator has no special cases, and one peak can satisfy several lines. The guide explains how to read that.
 - Frequencies are bin centres, without peak interpolation. Acceptance is graded to one bin.
 - One `harmonics` and one `sidebands` setting covers every family.
 - 18 dB is conservative for Welch-averaged spectra, where a lower threshold would be safe. Zero false lines at default settings was preferred.

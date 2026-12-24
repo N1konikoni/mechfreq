@@ -15,6 +15,7 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 EXAMPLES = REPO / "examples"
 DATA = Path(__file__).resolve().parent / "data"
+SPEC_FILES = ("conveyor.toml", "hust_6205.toml")
 
 with open(EXAMPLES / "conveyor.toml", "rb") as _fh:
     _CONVEYOR = tomllib.load(_fh)

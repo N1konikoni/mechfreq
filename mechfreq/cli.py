@@ -1,8 +1,10 @@
 """Command line. Parses arguments, calls the library, prints. Its one piece of logic is how annotate
-reports lines that share a peak (see _cmd_annotate).
+reports lines that share a peak (see write_matches). The browser demo (demo/app.py) runs on the same
+parser(), analyse(), strongest_first() and write_matches(), so both give the same numbers.
 
     python -m mechfreq --version
 
+    python -m mechfreq demo [FOLDER]
     python -m mechfreq lines SPEC [--rpm R | --hz F] [--harmonics 3] [--sidebands 2] [--csv PATH]
     python -m mechfreq annotate SPEC SIGNAL [--fs FS] [--column NAME] [--rpm R | --hz F]
                      [--harmonics 3] [--sidebands 2] [--envelope] [--band LO HI] [--df DF]
@@ -20,12 +22,16 @@ from __future__ import annotations
 import argparse
 import csv
 import math
+import os
+import shlex
+import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import TextIO
 
-from . import __version__
-from .dsp import envelope_spectrum, match, spectrum
+from . import __version__, samples
+from .dsp import Match, Signal, Spectrum, envelope_spectrum, match, spectrum
 from .fileio import load, read_signal, to_rows, write_csv
 from .frequencies import lines
 from .model import InputError, Machine
@@ -45,7 +51,7 @@ input files:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point for `python -m mechfreq` and the `mechfreq` console script."""
-    args = _parser().parse_args(argv)
+    args = parser().parse_args(argv)
     try:
         return args.func(args)
     except InputError as e:
@@ -56,8 +62,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
 
 
-def _parser() -> argparse.ArgumentParser:
-    """Two subcommands. --rpm and --hz are a mutually exclusive group that overrides the spec's
+def parser() -> argparse.ArgumentParser:
+    """Three subcommands. --rpm and --hz are a mutually exclusive group that overrides the spec's
     reference speed via Machine.at(). --band without --envelope is an InputError."""
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("spec", help="machine description, TOML (see examples/conveyor.toml)")
@@ -69,10 +75,15 @@ def _parser() -> argparse.ArgumentParser:
     common.add_argument("--sidebands", type=int, default=LINES_DEFAULTS["sidebands"], metavar="K",
                         help="sidebands +-1..K (default %(default)s)")
 
-    parser = argparse.ArgumentParser(prog="mechfreq", description="Characteristic vibration frequencies "
-                                     "of a drive train, checked against a measured spectrum.")
-    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    sub = parser.add_subparsers(dest="command", required=True)
+    top = argparse.ArgumentParser(prog="mechfreq", description="Characteristic vibration frequencies "
+                                  "of a drive train, checked against a measured spectrum.")
+    top.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    sub = top.add_subparsers(dest="command", required=True)
+
+    p_demo = sub.add_parser("demo", help="run on the recordings that come with mechfreq")
+    p_demo.add_argument("folder", nargs="?", default="mechfreq-demo", metavar="FOLDER",
+                        help="where to put the recordings, plots and tables (default %(default)s)")
+    p_demo.set_defaults(func=_cmd_demo)
 
     p_lines = sub.add_parser("lines", parents=[common], help="list the expected lines of a machine")
     p_lines.add_argument("--csv", metavar="PATH", help="also write every line with all fields to PATH")
@@ -103,12 +114,30 @@ def _parser() -> argparse.ArgumentParser:
     p_ann.add_argument("--out", metavar="PREFIX",
                        help="write PREFIX.png and PREFIX.csv (default: SIGNAL without suffix + _matches)")
     p_ann.set_defaults(func=_cmd_annotate)
-    return parser
+    return top
+
+
+def _cmd_demo(args: argparse.Namespace) -> int:
+    """Copy the sample recordings to FOLDER and run `annotate` on each, printing the command it runs,
+    so the next step for the reader is to repeat that command with a file of their own."""
+    folder = Path(args.folder)
+    samples.copy_to(folder)
+    quote = subprocess.list2cmdline if os.name == "nt" else shlex.join
+    for s in samples.SAMPLES:
+        argv = ["annotate", (folder / s.spec).as_posix(), (folder / s.signal).as_posix(), *s.options]
+        print(f"{s.title}\n$ mechfreq {quote(argv)}")
+        status = main(argv)
+        if status:
+            return status
+        print(f"-> {s.reading}\n")
+    print(f"Open the PNG files in {folder}. To use your own recording, copy one of the commands above and "
+          "change the two files and --fs.")
+    return 0
 
 
 def _cmd_lines(args: argparse.Namespace) -> int:
     """Print `label  hz  order` as an aligned table in lines() order; with --csv also write full rows."""
-    ls = lines(_machine(args), harmonics=args.harmonics, sidebands=args.sidebands)
+    ls = lines(machine_of(args), harmonics=args.harmonics, sidebands=args.sidebands)
     w = max(len("label"), *(len(x.label) for x in ls))
     print(f"{'label':<{w}} {'hz':>12} {'order':>10}")
     for x in ls:
@@ -132,26 +161,16 @@ def _cmd_annotate(args: argparse.Namespace) -> int:
     same_peak_as (the rank-1 label when peak_rank > 1). A one-line summary closes:
     "wrote out/conveyor.png, out/conveyor.csv: 133 lines, 129 observable, 6 present, 4 distinct peaks".
     """
-    if args.band is not None and not args.envelope:
-        raise InputError("--band sets the envelope band-pass; add --envelope")
-    m = _machine(args)
+    m = machine_of(args)
     prefix = args.out if args.out is not None else str(Path(args.signal).with_suffix("")) + "_matches"
     png, csv_path = prefix + ".png", prefix + ".csv"
     signal = Path(args.signal).resolve()
     if signal in (Path(png).resolve(), Path(csv_path).resolve()):
         raise InputError(f"--out {prefix} would overwrite the input signal {args.signal}")
 
-    sig = read_signal(args.signal, fs=args.fs, column=args.column)
+    sig, spec, ms = analyse(args, m)
     source = "--fs" if args.fs is not None else "the time column"
     print(f"read {sig.x.size} samples at {sig.fs:.6g} Hz (from {source}), {sig.x.size / sig.fs:.6g} s")
-    if args.envelope:
-        spec = envelope_spectrum(sig, band=tuple(args.band) if args.band else None, df=args.df,
-                                 window=args.window)
-    else:
-        spec = spectrum(sig, df=args.df, window=args.window)
-    ms = match(spec, lines(m, harmonics=args.harmonics, sidebands=args.sidebands),
-               rel_tol=args.rel_tol, min_snr_db=args.min_snr_db)
-
     kind = "spectrum"
     if args.envelope:
         kind = "envelope spectrum" + (f" {args.band[0]:g}-{args.band[1]:g} Hz" if args.band else "")
@@ -160,17 +179,10 @@ def _cmd_annotate(args: argparse.Namespace) -> int:
     fmax = args.fmax if args.fmax is not None else min(spec.fmax, 1.1 * max(x.line.hz for x in ms))
     plot(spec, ms, fmax=fmax, title=title, logy=args.log).figure.savefig(png, dpi=150)
 
-    groups = peaks(ms)
-    rank = {x: (i, group[0].line.label if i > 1 else None) for group in groups for i, x in enumerate(group, 1)}
-    rows = to_rows(ms)
-    for row, x in zip(rows, ms):
-        row["peak_rank"], row["same_peak_as"] = rank.get(x, (None, None))
     with open(csv_path, "w", newline="", encoding="utf-8") as fh:
-        writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
-        writer.writeheader()
-        writer.writerows(rows)
+        write_matches(fh, ms)
 
-    groups.sort(key=lambda group: group[0].snr_db, reverse=True)
+    groups = strongest_first(ms)
     if groups:
         w = max(len("label"), *(len(group[0].line.label) for group in groups))
         print(f"{'label':<{w}} {'line_hz':>11} {'found_hz':>11} {'amplitude':>11} {'snr_db':>7}  also")
@@ -184,7 +196,38 @@ def _cmd_annotate(args: argparse.Namespace) -> int:
     return 0
 
 
-def _machine(args: argparse.Namespace) -> Machine:
+def analyse(args: argparse.Namespace, m: Machine) -> tuple[Signal, Spectrum, tuple[Match, ...]]:
+    """Read the signal, compute the spectrum the arguments ask for and match the lines of `m`."""
+    if args.band is not None and not args.envelope:
+        raise InputError("--band sets the envelope band-pass; add --envelope")
+    sig = read_signal(args.signal, fs=args.fs, column=args.column)
+    if args.envelope:
+        spec = envelope_spectrum(sig, band=tuple(args.band) if args.band else None, df=args.df,
+                                 window=args.window)
+    else:
+        spec = spectrum(sig, df=args.df, window=args.window)
+    return sig, spec, match(spec, lines(m, harmonics=args.harmonics, sidebands=args.sidebands),
+                            rel_tol=args.rel_tol, min_snr_db=args.min_snr_db)
+
+
+def write_matches(fh: TextIO, ms: Sequence[Match]) -> None:
+    """The rows of to_rows as CSV, plus peak_rank (1 for the nearest present line on its peak, 2, 3, ...
+    for farther ones, empty when not present) and same_peak_as (the rank-1 label when peak_rank > 1)."""
+    rank = {x: (i, group[0].line.label if i > 1 else None) for group in peaks(ms) for i, x in enumerate(group, 1)}
+    rows = to_rows(ms)
+    for row, x in zip(rows, ms):
+        row["peak_rank"], row["same_peak_as"] = rank.get(x, (None, None))
+    writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
+    writer.writeheader()
+    writer.writerows(rows)
+
+
+def strongest_first(ms: Sequence[Match]) -> list[list[Match]]:
+    """The peaks() of the matches, highest SNR first."""
+    return sorted(peaks(ms), key=lambda group: group[0].snr_db, reverse=True)
+
+
+def machine_of(args: argparse.Namespace) -> Machine:
     """load(args.spec), then .at(rpm=...) or .at(hz=...) when given on the command line."""
     m = load(args.spec)
     if args.rpm is not None or args.hz is not None:
