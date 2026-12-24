@@ -250,12 +250,12 @@ def run_checks(page: Page, site: Path, url: str) -> None:
     check(not page.problems, f"no errors in the console {page.problems or ''}")
 
 
-def record(page: Page, url: str, gif: Path | None, png: Path | None) -> None:
+def record(page: Page, url: str, lang: str, gif: Path | None, png: Path | None) -> None:
     """A short film of the page: the three examples, a zoom, then a file of one's own."""
     from PIL import Image
 
     page.size(1100, 690, scale=2)
-    page.open(f"{url}?lang=en")
+    page.open(f"{url}?lang={lang}")
     page.js("""
         document.querySelector('header').style.paddingTop = '10px';
         document.querySelector('h1').style.margin = '10px 0 4px';
@@ -330,6 +330,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--gif", type=Path, help="also record a short film of the page")
     parser.add_argument("--png", type=Path, help="also save a picture of the page")
+    parser.add_argument("--lang", choices=("en", "zh"), default="en", help="language of the film and picture")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         site = Path(tmp) / "site"
@@ -346,7 +347,7 @@ def main() -> int:
         try:
             run_checks(page, site, url)
             if args.gif or args.png:
-                record(page, url, args.gif, args.png)
+                record(page, url, args.lang, args.gif, args.png)
         finally:
             page.close()
             server.shutdown()

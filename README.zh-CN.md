@@ -4,29 +4,31 @@
 
 [English](README.md) | 简体中文
 
-**这个振动峰是机器里哪个零件的？** 告诉 mechfreq 机器的转速、皮带、齿轮和轴承，再给它一段振动记录。它会算出每根轴、每条皮带、每对齿轮和每种轴承缺陷的特征频率，在频谱或包络谱里逐条查找，告诉你哪些高出噪声、高出多少。
+机械传动系统的特征频率计算与谱峰匹配工具。根据转速、皮带、齿轮和轴承参数，计算转频、皮带通过频率、齿轮啮合频率及边带、轴承故障特征频率，并在实测振动信号的频谱或包络谱中查找对应谱峰，给出频率、幅值和信噪比。
 
-**[在浏览器里直接试用](https://n1konikoni.github.io/mechfreq/?lang=zh)**，不用安装。也能打开你自己的 CSV、LabVIEW 或 MATLAB 文件，文件不会离开你的电脑。
+支持命令行和 Python 调用。
 
-[![在线演示：有裂纹的轴承、健康轴承、输送机传动，最后是自己的数据](https://raw.githubusercontent.com/N1konikoni/mechfreq/main/docs/img/demo.gif)](https://n1konikoni.github.io/mechfreq/?lang=zh)
+**[在线演示](https://n1konikoni.github.io/mechfreq/?lang=zh)**：无需安装，可直接打开 CSV、LabVIEW 和 MATLAB 数据文件。数据在浏览器本地处理，不上传。
 
-适合三类人：手里有振动记录、却认不出某个峰的设备维护工程师；需要 BPFO、BPFI 等轴承频率和对应谱图的学生；想把故障频带特征整理成表格的人。
+[![在线演示](https://raw.githubusercontent.com/N1konikoni/mechfreq/main/docs/img/demo.zh-CN.gif)](https://n1konikoni.github.io/mechfreq/?lang=zh)
 
-## 安装并得到第一个结果
+## 安装
 
-需要 Python 3.11 或更新版本。
+需要 Python 3.11 及以上版本。
 
 ```bash
 python -m pip install https://github.com/N1konikoni/mechfreq/archive/refs/heads/main.zip
 ```
 
-安装包自带三段记录，其中两段是实测的。下面这条命令会依次分析它们，并把图、表格和输入文件放进 `mechfreq-demo` 文件夹：
+## 快速开始
+
+安装包附带三组示例数据，两组实测，一组仿真。运行：
 
 ```console
 $ mechfreq demo
 ```
 
-第一段来自外圈切出裂纹的 6205 轴承，最强的五条谱线是：
+示例数据和分析结果（图、CSV 表格）保存在 `mechfreq-demo` 目录下。第一组是外圈有裂纹的 6205 轴承，信噪比最高的五条谱线如下：
 
 ```text
 label             line_hz    found_hz   amplitude  snr_db  also
@@ -37,11 +39,13 @@ brg 2xBPFI       269.2856    270.0000      0.2116    41.7  brg 3xBPFO
 brg 4xBPFO       357.1088    360.0000      0.1968    41.1
 ```
 
-BPFO 是外圈故障频率，它的 1 到 5 倍全都在。如果装好后提示找不到 `mechfreq`，改用 `python -m mechfreq`。
+外圈故障特征频率 BPFO 的 1～5 倍频全部出现。其中 3 倍频与 BPFI 的 2 倍频基本重合，列在 `also` 一栏。
 
-## 分析自己的记录
+如果提示找不到 `mechfreq` 命令，改用 `python -m mechfreq`。
 
-用一个文本文件描述机器，这里叫 `machine.toml`。只有一个轴承时这样写就够了：
+## 分析自己的数据
+
+新建 `machine.toml`，填写机器参数。单个轴承的写法：
 
 ```toml
 shafts = ["shaft"]
@@ -52,18 +56,24 @@ rpm = 1492.8
 
 [bearing.brg]
 shaft = "shaft"
-geometry = { n = 9, d = 7.8, D = 38.5, contact_deg = 0 }    # 滚动体个数、滚动体直径、节圆直径、接触角
+geometry = { n = 9, d = 7.8, D = 38.5, contact_deg = 0 }    # 滚动体数、滚动体直径、节圆直径、接触角
 ```
 
-然后指定振动记录。文件里没有时间列时，要给出采样率：
+运行分析：
 
 ```bash
 mechfreq annotate machine.toml recording.mat --fs 51200 --envelope --band 1000 5000
 ```
 
-图和表格会写在记录文件旁边。皮带和齿轮怎么写、支持哪些文件格式、频带怎么选，见[使用指南](docs/guide.md)（英文）。
+| 参数 | 说明 |
+|---|---|
+| `--fs` | 采样率，单位 Hz。数据文件有时间列时可省略 |
+| `--envelope` | 使用包络谱，用于轴承故障分析 |
+| `--band` | 包络解调的带通范围，单位 Hz |
 
-## 在 Python 里使用
+结果图和表格保存在数据文件所在目录。皮带和齿轮的写法、支持的文件格式、频带的选取方法见[使用指南](docs/guide.md)（英文）。
+
+## Python 调用
 
 ```python
 import mechfreq as mf
@@ -76,6 +86,8 @@ for m in mf.match(spectrum, mf.lines(machine, sidebands=0)):
         print(f"{m.line.label:16s} {m.found_hz:7.2f} Hz  {m.snr_db:.1f} dB")
 ```
 
+输出：
+
 ```text
 motor_de 1xBPFO    88.50 Hz  32.6 dB
 motor_de 2xBPFO   177.00 Hz  28.9 dB
@@ -83,32 +95,42 @@ motor_de 3xBPFO   265.25 Hz  25.4 dB
 motor_de 2xBPFI   265.25 Hz  24.7 dB
 ```
 
-`mf.plot` 把这些谱线画在谱图上，`mf.band_power` 为每条谱线给出一个频带功率特征，可以直接用于分类器。
+`mf.plot` 绘制带标注的频谱图，`mf.band_power` 计算各特征频率处的频带功率，可作为分类模型的输入特征。
 
-## 结果有多可信
+## 验证结果
 
-算出的频率与 MathWorks 和 CWRU 的参考值一致。判断哪个零件坏了要难得多。用默认设置分析三个试验台的 205 段公开记录，谱线最强的零件正好是损坏零件的次数如下：
+特征频率计算结果与 MathWorks 文档算例和 CWRU 公布的数据一致。
 
-| 试验台 | 损伤来源 | 说对零件 | 故意用错轴承尺寸时 | 健康记录里也出现故障频率谱线 |
+故障部位识别在三个公开轴承数据集上测试，共 205 条记录，全部使用默认参数。以平均信噪比最高的一组谱线对应的部位作为识别结果：
+
+| 数据集 | 损伤类型 | 识别正确 | 轴承尺寸错误时（对照） | 正常轴承出现故障频率 |
 |---|---|---|---|---|
 | HUST | 线切割裂纹 | **40/42** | 31 % | 11/15 |
-| CWRU | 电火花加工的凹坑 | **72/105** | 34 % | 4/8 |
-| UORED | 自然损伤，运行至失效 | **3/15** | 31 % | 14/20 |
+| CWRU | 电火花加工单点损伤 | **72/105** | 34 % | 4/8 |
+| UORED | 自然损伤 | **3/15** | 31 % | 14/20 |
 
-- mechfreq 只报告有哪些谱线，不判断机器是否健康。最后一列说明了原因：故障频率上有谱线，不等于有故障。
-- 轴承尺寸必须准确。把论文给出的尺寸换成产品目录上的常见值，HUST 的结果就降到 29/42。
-- 只适用于恒定转速，不支持行星齿轮。
-- 还没有用现场运行的设备验证过。
+测试方法、失败案例和复现脚本见[验证报告](docs/VALIDATION.md)（英文）。
 
-验证规则、所有失败的情况和可以重复验证的脚本，见[验证报告](docs/VALIDATION.md)（英文）。
+## 局限
 
-## 更多内容
+- 只做谱线匹配，不做故障诊断。正常轴承也可能出现故障特征频率（见上表最后一列），需结合整组谐波判断。
+- 对轴承尺寸敏感。HUST 数据集改用产品目录中的常见尺寸后，识别正确数降为 29/42。
+- 仅适用于恒定转速，不支持行星齿轮。
+- 只在实验室试验台数据上验证过，尚未用现场设备数据验证。
 
-- [使用指南](docs/guide.md)：文件格式、机器文件、全部选项、约定和限制（英文）
-- [验证报告](docs/VALIDATION.md)和[逐条记录的结果](docs/validation_results.csv)
-- [设计说明](docs/DESIGN.md)和[更新记录](CHANGELOG.md)
-- [反馈错误结果或参与开发](CONTRIBUTING.md)，中文也可以
+## 文档
 
-## 引用与许可证
+- [使用指南](docs/guide.md)（英文）：文件格式、机器参数、命令选项、计算约定
+- [验证报告](docs/VALIDATION.md)（英文）和[逐条结果](docs/validation_results.csv)
+- [设计说明](docs/DESIGN.md)（英文）
+- [更新日志](CHANGELOG.md)（英文）
 
-点 GitHub 页面上的 “Cite this repository” 即可得到引用格式，内容来自 [CITATION.cff](CITATION.cff)。代码采用 [MIT 许可证](LICENSE)。`examples/` 里的两段实测记录来自 HUST 轴承数据集，采用 CC BY 4.0，[出处见此](examples/README.md)。
+问题反馈请提交 [Issue](https://github.com/N1konikoni/mechfreq/issues)，中英文均可。参与开发见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## 引用
+
+在 GitHub 仓库页面点击 “Cite this repository” 获取引用格式。
+
+## 许可证
+
+代码采用 [MIT 许可证](LICENSE)。`examples/` 中的两组实测数据取自 HUST 轴承数据集，采用 CC BY 4.0，来源见 [examples/README.md](examples/README.md)。
