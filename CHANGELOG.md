@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+Validation:
+- `tools/validate_public.py` runs mechfreq on 205 public recordings from the CWRU, HUST and UORED bearing rigs. `docs/VALIDATION.md` gives the rules, the results and what failed; `docs/validation_results.csv` has the numbers per recording. The recordings are not included.
+- README: the results under Verification, and limits that match them.
+
+Fixed:
+- README: the example for CWRU `.mat` files gave 12 kHz for file 97. The normal files 97 to 100 are sampled at 48 kHz.
+
 ## 0.2.0 (2026-12-23)
 
 Reading real recordings:

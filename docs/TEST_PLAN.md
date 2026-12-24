@@ -49,6 +49,7 @@ need no numpy and run first. Shared helpers live in `tests/conftest.py`:
 | A9 | `test_package.py::test_third_party_imports_are_declared` | AST scan of `mechfreq/*.py`: third-party imports are a subset of {numpy, scipy, matplotlib}; matplotlib appears only in `plotting.py`; `model.py` and `frequencies.py` import nothing outside the standard library. pyproject `dependencies` names exactly those three. |
 | -- | `test_fileio.py::test_to_rows_flattens_line_first` | `to_rows(matches)[0]` keys are the 8 FreqLine fields then `found_hz, amplitude, snr_db, present`; `kind` is the string `"bpfo"`; `pandas` is not imported. |
 | -- | `test_fileio.py::test_read_signal_fs_from_time_column` | A `time,accel` CSV gives fs from the time column; a one-column CSV without `fs=` raises InputError. |
+| -- | `test_validate_public.py` | The rules of `tools/validate_public.py` on made-up rows and files, without the recordings. The tables in `docs/VALIDATION.md` and the counts in README.md equal those computed from `docs/validation_results.csv`. |
 
 ## Fixtures produced once, then committed
 

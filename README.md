@@ -122,7 +122,7 @@ Two options help with real recordings. `--log` draws the amplitude axis on a log
 | Two columns, no header | time and value, as many loggers write | nothing |
 | No time column | one column of samples | `--fs` (sample rate in Hz) |
 | Several channels | `time,acc_x,acc_y` | `--column acc_x` |
-| MATLAB `.mat` (v4 to v7, as in the CWRU data) | `X097_DE_time` | `--fs 12000 --column DE_time` |
+| MATLAB `.mat` (v4 to v7, as in the CWRU data) | `X105_DE_time` | `--fs 12000 --column DE_time` (the CWRU normal files 97 to 100 need `--fs 48000`) |
 
 `annotate` prints the sample rate it used and where it came from, so a wrong rate shows up at once. A column counts as time when its header is `time`, `t`, `zeit` or LabVIEW's `X_Value`, with or without a unit such as `Time (s)`, `time_s` or `t [ms]`, or, in a two-column file, when the first column steps evenly through non-integer values whatever its name; milliseconds and microseconds are converted to seconds. Timestamps rounded to the printed precision are fine. If you pass `--fs`, it is used instead of the time column, which then only has to agree with it within 1 % (this catches a wrong sample rate). Text files may be UTF-8, UTF-16 or Windows-1252 encoded. For any other format, read the data yourself and hand the array to mechfreq:
 
@@ -196,24 +196,26 @@ Band power is the integral of the power spectral density over [f − w/2, f + w/
 | Envelope spectrum | MATLAB R2026b `envspectrum` on the same outer-race recording | 1x and 2x BPFO on the same frequency bins |
 | Spectrum scaling | sine of amplitude A | peak amplitude A within 1 % at a bin centre; band power A²/2 within 1 % anywhere. Between bins the Hann window reads up to 15 % low, so use `--window flattop` when the peak amplitude itself matters |
 | False lines | noisy gear spectra with known tones: 2,000 seeds during development, 20 in the test suite | no false present line, no missed tone |
+| Real recordings | 205 recordings of the CWRU, HUST and UORED bearing rigs, default settings; the part named is the one with the highest mean level over three harmonics | faulty part named in 72 of 105 (CWRU), 40 of 42 (HUST; 29 of 42 with catalogue instead of published dimensions) and 3 of 15 (UORED) recordings. A fault line also reported on 4 of 8, 11 of 15 and 14 of 20 recordings of healthy bearings. Details and failures in [docs/VALIDATION.md](docs/VALIDATION.md) |
 
-All of these run as tests:
+All but the last run as tests:
 
 ```bash
 python -m pytest
 ```
 
-The MATLAB comparison reads `tests/data/a5_matlab_peaks.csv`, which `tools/a5_envspectrum.m` produced once. The tests do not need MATLAB.
+The MATLAB comparison reads `tests/data/a5_matlab_peaks.csv`, which `tools/a5_envspectrum.m` produced once. The tests do not need MATLAB. The last row needs the recordings, which are not included; [docs/VALIDATION.md](docs/VALIDATION.md) says how to get them and repeat the run.
 
 ## Limits
 
 - Constant speed. There is no order tracking for run-ups or variable-speed drives.
 - No planetary gear sets, and bearings with a rotating outer race are not modelled.
 - Each expected line is searched within ±1 % of its frequency. At high frequencies that window is wide: at 800 Hz it spans 16 Hz, so a high bearing harmonic that is not in the list can land in a gear sideband's window and be reported under the gear's label. Check `found_hz` and the whole pattern before concluding.
+- The same window is narrow when the bearing dimensions are not exact. On the HUST rig, catalogue ball diameters instead of the published ones put BPFO of the 6204 1.3 % off, and its outer-race faults were missed. Use the maker's dimensions; `--rel-tol` widens the window.
 - Band power is the power inside each band. A strong neighbouring line leaks into nearby bands (for example the 1x shaft line into a slow BPFO band), so compare bands with care when lines lie close together.
-- No severity assessment. mechfreq says which lines are there, not whether the machine is healthy.
-- The example recordings are synthetic. The method has been checked against published formulas and MATLAB, not yet against field data.
-- The CWRU data are not included. Download them from the CWRU Bearing Data Center if you want to try real recordings; their terms of use were not stated on the pages checked.
+- No severity assessment. mechfreq says which lines are there, not whether the machine is healthy. On all three rigs it also found lines at fault frequencies on healthy bearings. The 18 dB threshold was set on simulated noise and is lenient on real envelope spectra: with wrong bearing dimensions it still reported a line on a quarter to a half of the healthy recordings.
+- The example recordings are synthetic. The method has been checked against published formulas, MATLAB and recordings from three laboratory rigs at constant speed, not yet against field data from machines in service. On two of the rigs the faulty part mostly had the strongest lines, though not for ball faults on CWRU. On the third, the only one with natural damage, it did no better than with wrong bearing dimensions ([docs/VALIDATION.md](docs/VALIDATION.md)).
+- The CWRU, HUST and UORED recordings are not included. [docs/VALIDATION.md](docs/VALIDATION.md) says where to get them. The terms of use of the CWRU data were not stated on the pages checked; the other two are CC BY 4.0.
 
 ## Layout
 
@@ -221,8 +223,8 @@ The MATLAB comparison reads `tests/data/a5_matlab_peaks.csv`, which `tools/a5_en
 - `mechfreq/frequencies.py` turns a machine into expected lines. Standard library only.
 - `mechfreq/dsp.py` computes spectra, envelope spectra, matches and band power.
 - `mechfreq/fileio.py`, `plotting.py` and `cli.py` handle files, the plot and the command line.
-- `tools/` holds the scripts that generate the example and test recordings.
-- `docs/` holds the specification, design notes and test plan.
+- `tools/` holds the scripts that generate the example and test recordings and the one that runs the validation on real recordings.
+- `docs/` holds the specification, design notes, test plan and validation results.
 
 ## References
 
@@ -250,4 +252,4 @@ mechfreq 是一个机械传动特征频率工具。先描述一台机器，包�
 
 安装：`pip install git+https://github.com/N1konikoni/mechfreq.git`，装好后在任何文件夹都能用 `mechfreq` 命令。常见的数据文件可以直接读：逗号、分号（含逗号小数点）、Tab 或空格分隔的文本，带单位行的表头，以及 CWRU 数据集的 `.mat` 文件。没有时间列时加 `--fs`，有多个通道时用 `--column` 指定。
 
-上面的"Verification"表列出了验证结果：和 MathWorks 文档算例、CWRU 公布值、手算的齿轮箱，以及 MATLAB `envspectrum` 的对照都一致。目前只用合成信号和公开公式验证过，还没有用现场数据验证。
+上面的"Verification"表列出了验证结果：和 MathWorks 文档算例、CWRU 公布值、手算的齿轮箱，以及 MATLAB `envspectrum` 的对照都一致。另外用三个实验室试验台的 205 条公开振动记录验证过：故障部位说对的有 CWRU 72/105、HUST 40/42、UORED 3/15；正常轴承的记录里也常报出故障频率谱线，所以有谱线不等于有故障。还没有用现场设备的数据验证。细节和失败的情况见 [docs/VALIDATION.md](docs/VALIDATION.md)。
