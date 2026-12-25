@@ -17,7 +17,7 @@
 需要 Python 3.11 及以上版本。
 
 ```bash
-python -m pip install https://github.com/N1konikoni/mechfreq/archive/refs/heads/main.zip
+python -m pip install mechfreq
 ```
 
 ## 快速开始

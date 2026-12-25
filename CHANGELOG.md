@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0 (2026-12-24)
+
+First stable release and first release on PyPI.
+
+- The public API, listed in `mechfreq.__all__`, the command line options and the CSV columns are stable.
+- The package is installed with `python -m pip install mechfreq`.
+- `CITATION.cff` contains the author's name, the release date and an extended abstract.
+
+Results are identical to version 0.3.0.
+
 ## 0.3.0 (2026-12-24)
 
 Trying it out:

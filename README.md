@@ -17,7 +17,7 @@ It is for maintenance engineers who have a recording and a peak they cannot plac
 You need Python 3.11 or newer.
 
 ```bash
-python -m pip install https://github.com/N1konikoni/mechfreq/archive/refs/heads/main.zip
+python -m pip install mechfreq
 ```
 
 Three recordings come with it, two of them real. This runs on all three and puts the plots, tables and input files in the folder `mechfreq-demo`:

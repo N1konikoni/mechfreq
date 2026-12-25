@@ -2,10 +2,17 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it using the metadata from this file."
 type: software
 title: mechfreq
-abstract: "Characteristic vibration frequencies of a mechanical drive train, checked against a measured spectrum."
+abstract: >-
+  mechfreq computes the characteristic vibration frequencies of a drive train (shafts, belts, gears and
+  rolling bearings) and matches them against the spectrum or envelope spectrum of a vibration recording.
+  For each line it reports the frequency, the amplitude and the level above the noise floor. It was
+  evaluated on 205 public recordings from three bearing test rigs.
 authors:
-  - alias: N1konikoni
-version: "0.3.0"
+  - family-names: Wang
+    given-names: Zi
+    alias: N1konikoni
+version: "1.0.0"
+date-released: "2026-12-24"
 license: MIT
 repository-code: "https://github.com/N1konikoni/mechfreq"
 keywords:

@@ -26,4 +26,4 @@ __all__ = [
     "lines", "load", "machine", "match", "plot", "read_signal", "spectrum", "to_rows", "write_csv",
 ]
 
-__version__ = "0.3.0"
+__version__ = "1.0.0"
