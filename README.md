@@ -1,6 +1,7 @@
 # mechfreq
 
 [![tests](https://github.com/N1konikoni/mechfreq/actions/workflows/tests.yml/badge.svg)](https://github.com/N1konikoni/mechfreq/actions/workflows/tests.yml)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25617365.svg)](https://doi.org/10.5281/zenodo.25617365)
 
 English | [简体中文](https://github.com/N1konikoni/mechfreq/blob/main/README.zh-CN.md)
 
@@ -111,4 +112,4 @@ The frequencies agree with the MathWorks and CWRU reference values. Finding the 
 
 ## Citing and license
 
-Use the "Cite this repository" button on GitHub, which reads [CITATION.cff](https://github.com/N1konikoni/mechfreq/blob/main/CITATION.cff). The code is under the [MIT license](https://github.com/N1konikoni/mechfreq/blob/main/LICENSE). The two real recordings in `examples/` come from the HUST bearing dataset and are under CC BY 4.0, [credited there](https://github.com/N1konikoni/mechfreq/blob/main/examples/README.md).
+Use the "Cite this repository" button on GitHub, which reads [CITATION.cff](https://github.com/N1konikoni/mechfreq/blob/main/CITATION.cff). Its DOI, [10.5281/zenodo.25617365](https://doi.org/10.5281/zenodo.25617365), always leads to the newest version. The code is under the [MIT license](https://github.com/N1konikoni/mechfreq/blob/main/LICENSE). The two real recordings in `examples/` come from the HUST bearing dataset and are under CC BY 4.0, [credited there](https://github.com/N1konikoni/mechfreq/blob/main/examples/README.md).

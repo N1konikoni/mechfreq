@@ -1,6 +1,7 @@
 # mechfreq
 
 [![tests](https://github.com/N1konikoni/mechfreq/actions/workflows/tests.yml/badge.svg)](https://github.com/N1konikoni/mechfreq/actions/workflows/tests.yml)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25617365.svg)](https://doi.org/10.5281/zenodo.25617365)
 
 [English](README.md) | 简体中文
 
@@ -129,7 +130,7 @@ motor_de 2xBPFI   265.25 Hz  24.7 dB
 
 ## 引用
 
-在 GitHub 仓库页面点击 “Cite this repository” 获取引用格式。
+在 GitHub 仓库页面点击 “Cite this repository” 获取引用格式。DOI 为 [10.5281/zenodo.25617365](https://doi.org/10.5281/zenodo.25617365)，始终指向最新版本。
 
 ## 许可证
 
